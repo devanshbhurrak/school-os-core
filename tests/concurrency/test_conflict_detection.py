@@ -116,6 +116,56 @@ async def test_concurrent_enrollment_prevents_double_active(seeded_world, client
     assert loser.json()["error"]["code"] == "ALREADY_ENROLLED"
 
 
+async def _create_attendance_session(client, user_id: str, school_id: str, cohort_id: str, year_id: str, date: str = "2024-11-01") -> dict:
+    resp = await client.post(
+        "/api/v1/attendance-sessions",
+        json={"cohort_id": cohort_id, "academic_year_id": year_id, "session_date": date},
+        headers=school_auth(user_id, school_id),
+    )
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
+async def test_concurrent_attendance_submit_second_writer_gets_stale(seeded_world, client):
+    """Two concurrent submits for the same attendance session — the second writer
+    races with the first and must receive 409 STALE_RESOURCE (optimistic lock).
+
+    Uses asyncio.gather() to fire both requests truly concurrently, unlike the
+    sequential variant in test_optimistic_locking.py.
+    """
+    u = seeded_world.school_admin_a1
+    sid = seeded_world.school_a1_id
+
+    stack = await _setup_academic_stack(client, u.id, sid, suffix="ATT-RACE")
+    session = await _create_attendance_session(client, u.id, sid, stack["cohort"]["id"], stack["year"]["id"])
+    session_id = session["id"]
+    version = session["version"]
+    headers = school_auth(u.id, sid)
+
+    resp_a, resp_b = await asyncio.gather(
+        client.post(
+            f"/api/v1/attendance-sessions/{session_id}/submit",
+            json={"version": version},
+            headers=headers,
+        ),
+        client.post(
+            f"/api/v1/attendance-sessions/{session_id}/submit",
+            json={"version": version},
+            headers=headers,
+        ),
+    )
+
+    statuses = sorted([resp_a.status_code, resp_b.status_code])
+    # Exactly one succeeds (200) and the other is rejected (409)
+    assert statuses == [200, 409], (
+        resp_a.status_code, resp_a.text,
+        resp_b.status_code, resp_b.text,
+    )
+
+    loser = resp_a if resp_a.status_code == 409 else resp_b
+    assert loser.json()["error"]["code"] in {"STALE_RESOURCE", "ALREADY_SUBMITTED"}
+
+
 async def test_concurrent_teacher_assignment_conflict(seeded_world, client):
     """Two concurrent CLASS_TEACHER assignments for one cohort → one wins."""
     u = seeded_world.school_admin_a1

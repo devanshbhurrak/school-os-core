@@ -167,7 +167,7 @@ class StaleResourceError(ApiError):
 
 class FileTooLargeError(ApiError):
     """An upload exceeds the configured maximum size."""
-    status_code = status.HTTP_413_CONTENT_TOO_LARGE
+    status_code = status.HTTP_413_REQUEST_ENTITY_TOO_LARGE
     code = ErrorCode.PAYLOAD_TOO_LARGE
 
     def __init__(

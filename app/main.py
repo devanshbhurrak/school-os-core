@@ -18,7 +18,7 @@ from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
-from app.core.metrics import setup_metrics
+from app.core.metrics import setup_metrics, update_pool_metrics
 from app.core.middleware import RequestContextMiddleware
 from app.core.ratelimit import limiter
 from app.modules.platform_.health.router import router as health_router
@@ -72,6 +72,10 @@ def create_app() -> FastAPI:
 
     # --- Prometheus metrics (exposes /metrics) ---
     setup_metrics(app)
+
+    # Seed static pool-size gauge once at startup; checkedout is updated per /metrics scrape.
+    from app.db.session import engine as _engine  # local import avoids circular at module level
+    update_pool_metrics(_engine)
 
     # --- Health endpoints at root level (no /api/v1 prefix) ---
     app.include_router(health_router)
