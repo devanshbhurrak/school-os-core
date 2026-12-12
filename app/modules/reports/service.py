@@ -12,14 +12,13 @@ from sqlalchemy.orm import selectinload
 from app.core.context import RequestContext
 from app.core.errors import InvalidRequestError, NotFoundError
 from app.modules.attendance.models import AttendanceRecord, AttendanceSession
-from app.modules.people.models import Person
+from app.modules.platform_.audit.service import audit
 from app.modules.reports import repository
 from app.modules.reports.enums import ExportJobStatus, ReportType
 from app.modules.reports.models import ExportJob
 from app.modules.reports.schemas import ExportRequest
 from app.modules.students.models import Student, StudentEnrollment
 from app.modules.teachers.models import Teacher
-from app.modules.platform_.audit.service import audit
 
 
 def _generate_csv(headers: list[str], rows: list[list]) -> bytes:

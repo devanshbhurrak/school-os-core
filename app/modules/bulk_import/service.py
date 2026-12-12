@@ -11,8 +11,6 @@ from app.core.errors import InvalidRequestError
 from app.db.types import gen_ulid
 from app.modules.bulk_import import repository
 from app.modules.bulk_import.csv_helpers import (
-    STUDENT_COLUMNS,
-    TEACHER_COLUMNS,
     generate_student_csv,
     generate_teacher_csv,
     parse_csv,

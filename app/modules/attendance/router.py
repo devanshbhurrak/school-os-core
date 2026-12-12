@@ -1,7 +1,7 @@
 """Attendance routes."""
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel, Field
@@ -82,7 +82,7 @@ async def get_today_attendance_summary(
             sessions_total=0, sessions_submitted=0,
             records_present=0, records_absent=0, records_total=0,
         )
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(UTC).date()
     summary = await repository.get_today_summary(db, ctx.school_id, today)
     return AttendanceTodaySummary(**summary)
 

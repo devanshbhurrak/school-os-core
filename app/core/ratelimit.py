@@ -102,8 +102,8 @@ def _build_limiter() -> Limiter:
     settings = get_settings()
     if settings.redis_url:
         try:
+
             from slowapi.util import get_remote_address as _kra  # noqa: F401
-            import re
 
             # slowapi accepts a storage URI string; use it directly so Upstash
             # rediss:// URLs (TLS) work without extra code.

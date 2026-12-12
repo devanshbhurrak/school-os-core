@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.context import RequestContext
 from app.core.errors import ConflictError, InvalidRequestError, NotFoundError, StaleResourceError
+from app.modules.platform_.audit.service import audit, snapshot
 from app.modules.timetables import repository
 from app.modules.timetables.enums import TimetableSlotStatus, TimetableStatus
 from app.modules.timetables.models import PeriodDefinition, Timetable, TimetableSlot
@@ -16,11 +17,10 @@ from app.modules.timetables.schemas import (
     PeriodDefinitionUpdate,
     PublishResult,
     TimetableCreate,
-    TimetableUpdate,
     TimetableSlotCreate,
     TimetableSlotUpdate,
+    TimetableUpdate,
 )
-from app.modules.platform_.audit.service import audit, snapshot
 
 _TIMETABLE_FIELDS = ["name", "status", "published_at", "archived_at"]
 _PERIOD_FIELDS = ["name", "period_type", "sort_order"]

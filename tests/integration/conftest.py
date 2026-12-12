@@ -73,6 +73,10 @@ from app.core.config import get_settings  # noqa: E402
 get_settings.cache_clear()
 
 # Populate the permission registry (required by the sync_roles catalog).
+from datetime import date
+
+from datetime import date
+
 from sqlalchemy import select, text  # noqa: E402
 from sqlalchemy.ext.asyncio import (  # noqa: E402
     AsyncSession,
@@ -93,7 +97,10 @@ from app.modules.academic.academic_years import permissions as _ay_p  # noqa: E4
 from app.modules.academic.class_subjects import permissions as _cs_p  # noqa: E402, F401
 from app.modules.academic.cohorts import permissions as _coh_p  # noqa: E402, F401
 from app.modules.academic.subjects import permissions as _sub_p  # noqa: E402, F401
-from app.modules.iam.memberships import permissions as _mp  # noqa: E402, F401
+from app.modules.academic.models import AcademicClass, AcademicYear, Cohort
+from app.modules.students.models import Student, StudentEnrollment
+from app.modules.students.enums import StudentStatus, EnrollmentStatus
+from app.modules.academic.enums import AcademicClassStatus
 from app.modules.iam.models import (  # noqa: E402
     Membership,
     MembershipRole,
@@ -110,6 +117,7 @@ from app.modules.iam.schools import permissions as _sp  # noqa: E402, F401
 from app.modules.iam.users import permissions as _up  # noqa: E402, F401
 from app.modules.people.addresses import permissions as _ap  # noqa: E402, F401
 from app.modules.people.contacts import permissions as _cp  # noqa: E402, F401
+from app.modules.people.models import Person  # noqa: E402
 from app.modules.people.persons import permissions as _pp  # noqa: E402, F401
 from app.modules.platform_.audit import permissions as _audit_p  # noqa: E402, F401
 from app.modules.students import permissions as _students_p  # noqa: E402, F401
@@ -117,9 +125,6 @@ from app.modules.students.enrollments import permissions as _enrollment_p  # noq
 from app.modules.students.guardians import permissions as _guardian_p  # noqa: E402, F401
 from app.modules.teachers import permissions as _teachers_p  # noqa: E402, F401
 from app.modules.timetables import permissions as _timetables_p  # noqa: E402, F401
-from app.modules.announcements import permissions as _announcements_p  # noqa: E402, F401
-from app.modules.attendance import permissions as _attendance_p  # noqa: E402, F401
-from app.modules.bulk_import import permissions as _bulk_import_p  # noqa: E402, F401
 
 # Imports the role catalog (and the permission modules it needs).
 from scripts.sync_roles import ROLE_CATALOG  # noqa: E402
@@ -483,3 +488,135 @@ async def app_session() -> AsyncSession:
     """RLS-enforced session (school_os_app) already inside a transaction."""
     async with async_session_factory() as session, session.begin():
         yield session
+
+
+# =========================================================================
+# Context and factory fixtures for integration tests
+# =========================================================================
+
+from dataclasses import dataclass
+from typing import Callable, Awaitable
+
+from app.modules.academic.models import AcademicClass, AcademicYear, Cohort
+from app.modules.students.models import Student, StudentEnrollment
+from app.modules.students.enums import StudentStatus, EnrollmentStatus
+from app.modules.academic.enums import AcademicClassStatus
+
+
+@dataclass(frozen=True, slots=True)
+class TestContext:
+    """Test execution context with pre-seeded school/org/user."""
+    school_id: str
+    organization_id: str
+    user_id: str
+    request_id: str = "test-request-id"
+    ip_address: str = "127.0.0.1"
+
+
+@pytest.fixture
+def ctx(seeded_world: World) -> TestContext:
+    """Test context with school A1 admin credentials."""
+    return TestContext(
+        school_id=seeded_world.school_a1_id,
+        organization_id=seeded_world.org_a_id,
+        user_id=seeded_world.school_admin_a1.id,
+    )
+
+
+@pytest.fixture
+def academic_year_factory(app_session: AsyncSession, ctx: TestContext) -> Callable[..., Awaitable[AcademicYear]]:
+    """Factory to create academic years."""
+    async def _factory(
+        name: str,
+        code: str,
+        is_current: bool = False,
+        status: str = "ACTIVE",
+        start_date: date | None = None,
+        end_date: date | None = None,
+    ) -> AcademicYear:
+        year = AcademicYear(
+            school_id=ctx.school_id,
+            organization_id=ctx.organization_id,
+            name=name,
+            code=code,
+            is_current=is_current,
+            status=status,
+            start_date=start_date or date(2024, 6, 1),
+            end_date=end_date or date(2025, 5, 31),
+        )
+        app_session.add(year)
+        await app_session.flush()
+        return year
+    return _factory
+
+
+@pytest.fixture
+def cohort_factory(app_session: AsyncSession, ctx: TestContext) -> Callable[..., Awaitable[Cohort]]:
+    """Factory to create cohorts."""
+    async def _factory(
+        academic_year_id: str,
+        academic_class_id: str,
+        name: str,
+        code: str,
+    ) -> Cohort:
+        cohort = Cohort(
+            school_id=ctx.school_id,
+            organization_id=ctx.organization_id,
+            academic_year_id=academic_year_id,
+            academic_class_id=academic_class_id,
+            name=name,
+            code=code,
+        )
+        app_session.add(cohort)
+        await app_session.flush()
+        return cohort
+    return _factory
+
+
+@pytest.fixture
+def student_factory(app_session: AsyncSession, ctx: TestContext) -> Callable[..., Awaitable[Student]]:
+    """Factory to create students with associated Person."""
+    async def _factory(
+        admission_number: str,
+        status: StudentStatus = StudentStatus.ACTIVE,
+    ) -> Student:
+        # Create a person first (organization-scoped, not school-scoped)
+        person = Person(
+            organization_id=ctx.organization_id,
+            first_name="Test",
+            last_name="Student",
+        )
+        app_session.add(person)
+        await app_session.flush()
+        
+        student = Student(
+            school_id=ctx.school_id,
+            organization_id=ctx.organization_id,
+            person_id=person.id,
+            admission_number=admission_number,
+            admission_date=date(2024, 1, 15),
+            status=status.value,
+        )
+        app_session.add(student)
+        await app_session.flush()
+        return student
+    return _factory
+
+
+@pytest.fixture
+def other_school_factory(app_session: AsyncSession, ctx: TestContext) -> Callable[..., Awaitable[str]]:
+    """Factory to create another school in the same organization."""
+    from app.modules.iam.models import School
+    async def _factory(org_id: str | None = None) -> str:
+        org_id = org_id or ctx.organization_id
+        school = School(
+            organization_id=org_id,
+            code="OTH",
+            name="Other School",
+            status="ACTIVE",
+        )
+        app_session.add(school)
+        await app_session.flush()
+        return school.id
+    return _factory
+

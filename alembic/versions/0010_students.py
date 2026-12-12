@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 import sqlalchemy as sa
-from alembic import op
 
+from alembic import op
 from app.db.rls import drop_policy_sql, school_scoped_policy_sql
 
 revision = "0010_students"
-down_revision = "0009_academic_year_current_unique"
+down_revision = "0009_academic_year_curr_unique"
 branch_labels = None
 depends_on = None
 

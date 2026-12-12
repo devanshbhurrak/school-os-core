@@ -6,6 +6,7 @@ attempted to set these fields; the migration makes them persist properly.
 from __future__ import annotations
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "0008_actor_columns_org_school"

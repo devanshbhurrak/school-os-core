@@ -10,7 +10,11 @@ from app.core.errors import InvalidRequestError, NotFoundError, StaleResourceErr
 from app.modules.announcements import repository
 from app.modules.announcements.enums import AnnouncementStatus
 from app.modules.announcements.models import Announcement
-from app.modules.announcements.schemas import AnnouncementCreate, AnnouncementPublish, AnnouncementUpdate
+from app.modules.announcements.schemas import (
+    AnnouncementCreate,
+    AnnouncementPublish,
+    AnnouncementUpdate,
+)
 from app.modules.platform_.audit.service import audit, snapshot
 
 _SNAPSHOT_FIELDS = ["title", "priority", "publish_mode", "status", "published_at", "expires_at"]

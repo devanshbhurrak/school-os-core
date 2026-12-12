@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -50,7 +51,7 @@ class EnrollmentRead(BaseModel):
     academic_year_name: str | None = None
 
     @classmethod
-    def from_orm_with_relations(cls, enrollment: object) -> "EnrollmentRead":
+    def from_orm_with_relations(cls, enrollment: object) -> EnrollmentRead:
         data = cls.model_validate(enrollment)
         student = getattr(enrollment, "student", None)
         if student is not None:
@@ -73,3 +74,58 @@ class EnrollmentTransfer(BaseModel):
     new_academic_class_id: str
     effective_date: date
     reason: str | None = Field(default=None, max_length=500)
+
+
+# --- Promotion schemas ---
+
+class PromotionPreviewItem(BaseModel):
+    student_id: str
+    student_name: str | None
+    admission_number: str | None
+    current_cohort_name: str | None
+    eligible: bool
+    block_reason: str | None
+    suggested_cohort_id: str | None
+
+
+class PromotionPreviewRequest(BaseModel):
+    source_academic_year_id: str
+    destination_academic_year_id: str
+
+
+class PromotionPreviewResponse(BaseModel):
+    source_year_name: str
+    destination_year_name: str
+    eligible_count: int
+    ineligible_count: int
+    items: list[PromotionPreviewItem]
+
+
+class PromotionAssignment(BaseModel):
+    student_id: str
+    destination_cohort_id: str
+    destination_academic_class_id: str
+    start_date: date
+
+
+class PromotionExecuteRequest(BaseModel):
+    source_academic_year_id: str
+    destination_academic_year_id: str
+    assignments: list[PromotionAssignment]
+
+
+class PromotionResultItem(BaseModel):
+    student_id: str
+    student_name: str | None
+    status: Literal["promoted", "skipped", "error"]
+    destination_cohort_id: str | None
+    destination_enrollment_id: str | None
+    error_code: str | None
+    error_message: str | None
+
+
+class PromotionExecuteResponse(BaseModel):
+    promoted_count: int
+    skipped_count: int
+    error_count: int
+    results: list[PromotionResultItem]

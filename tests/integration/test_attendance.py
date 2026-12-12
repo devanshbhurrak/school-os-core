@@ -1,12 +1,7 @@
 """Attendance module integration tests."""
 from __future__ import annotations
 
-from datetime import date
-
-import pytest
-
 from app.core.security import create_access_token
-from app.db.types import gen_ulid
 
 
 def auth(user_id: str) -> dict[str, str]:

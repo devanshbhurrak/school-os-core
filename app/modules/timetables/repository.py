@@ -13,7 +13,6 @@ from app.modules.teachers.models import Teacher
 from app.modules.timetables.enums import TimetableSlotStatus, TimetableStatus
 from app.modules.timetables.models import PeriodDefinition, Timetable, TimetableSlot
 
-
 # ---------------------------------------------------------------------------
 # Timetable Header
 # ---------------------------------------------------------------------------

@@ -7,9 +7,9 @@ enforced structurally by tests/integration/test_rls_coverage.py.
 from __future__ import annotations
 
 import sqlalchemy as sa
-from alembic import op
 from sqlalchemy.dialects import postgresql
 
+from alembic import op
 from app.db.rls import (
     ORG_SCOPED_TABLES,
     SELF_ORG_TABLES,

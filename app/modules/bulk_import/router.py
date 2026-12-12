@@ -11,7 +11,6 @@ from app.core.authz import require
 from app.core.config import get_settings
 from app.core.context import RequestContext
 from app.core.errors import RequestTimeoutError
-from app.core.pagination import CursorPage
 from app.db.session import SessionDep
 from app.modules.bulk_import import repository, service
 from app.modules.bulk_import.csv_helpers import STUDENT_COLUMNS, TEACHER_COLUMNS
@@ -82,7 +81,7 @@ async def upload_import(
             service.start_import(session, ctx, resource_type, content, filename),
             timeout=timeout,
         )
-    except asyncio.TimeoutError as exc:
+    except TimeoutError as exc:
         raise RequestTimeoutError(
             f"Import processing exceeded {timeout:g}s and was cancelled. "
             "Split the file into smaller batches and retry."

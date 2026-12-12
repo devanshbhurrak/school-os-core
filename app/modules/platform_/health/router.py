@@ -36,8 +36,8 @@ async def readiness(session: SessionDep = None) -> dict[str, str]:
         ) from exc
 
     # A1: Redis readiness (shared rate-limit + dispatcher lock backend).
-    from app.core.ratelimit import check_redis_connectivity
     from app.core.config import get_settings
+    from app.core.ratelimit import check_redis_connectivity
 
     if get_settings().redis_url:
         redis_ok, detail = await check_redis_connectivity()

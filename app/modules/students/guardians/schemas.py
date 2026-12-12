@@ -46,7 +46,7 @@ class GuardianRead(BaseModel):
     guardian_phone: str | None = None
 
     @classmethod
-    def from_orm_with_person(cls, guardian: object) -> "GuardianRead":
+    def from_orm_with_person(cls, guardian: object) -> GuardianRead:
         person = getattr(guardian, "guardian_person", None)
         data = cls.model_validate(guardian)
         if person is not None:

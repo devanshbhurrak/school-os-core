@@ -44,7 +44,7 @@ class AttendanceSession(PKMixin, TimestampMixin, VersionMixin, ActorMixin, Base)
     submitted_by_id: Mapped[str | None] = mapped_column(ULIDType, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    records: Mapped[list["AttendanceRecord"]] = relationship(
+    records: Mapped[list[AttendanceRecord]] = relationship(
         "AttendanceRecord", back_populates="session", lazy="raise"
     )
 
@@ -83,7 +83,7 @@ class AttendanceRecord(PKMixin, TimestampMixin, ActorMixin, Base):
     arrived_at: Mapped[time | None] = mapped_column(Time, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    session: Mapped["AttendanceSession"] = relationship(
+    session: Mapped[AttendanceSession] = relationship(
         "AttendanceSession", back_populates="records", lazy="raise"
     )
 

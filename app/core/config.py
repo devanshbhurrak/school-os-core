@@ -6,7 +6,6 @@ Use `get_settings()` (cached) rather than constructing Settings directly.
 from __future__ import annotations
 
 from functools import lru_cache
-
 from typing import Self
 
 from pydantic import model_validator

@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.context import RequestContext
 from app.core.errors import ConflictError, ForbiddenError, NotFoundError, StaleResourceError
-from app.db.types import gen_ulid
 from app.modules.attendance import repository
 from app.modules.attendance.enums import AttendanceSessionStatus, AttendanceStatus
 from app.modules.attendance.models import AttendanceRecord, AttendanceSession
@@ -20,7 +19,7 @@ from app.modules.attendance.schemas import (
 )
 from app.modules.platform_.audit.service import audit, snapshot
 from app.modules.students.enums import EnrollmentStatus
-from app.modules.students.models import Student, StudentEnrollment
+from app.modules.students.models import StudentEnrollment
 
 _SESSION_FIELDS = ["cohort_id", "academic_year_id", "session_date", "status", "notes"]
 _RECORD_FIELDS = ["status", "arrived_at", "notes"]

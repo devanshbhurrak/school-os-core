@@ -21,6 +21,7 @@ from app.core.config import get_settings
 from app.core.context import RequestContext
 from app.core.errors import AccountInactiveError, AuthenticationError
 from app.core.hashing import hash_password, verify_password
+from app.core.metrics import auth_failures_total
 from app.core.security import create_access_token, generate_refresh_token, hash_refresh_token
 from app.db.types import gen_ulid
 from app.modules.auth.models import (
@@ -32,7 +33,6 @@ from app.modules.iam.enums import UserStatus
 from app.modules.iam.models import User
 from app.modules.iam.users import repository as users_repository
 from app.modules.platform_.audit.service import audit
-from app.core.metrics import auth_failures_total
 
 PASSWORD_RESET_TOKEN_TTL_MINUTES = 30
 

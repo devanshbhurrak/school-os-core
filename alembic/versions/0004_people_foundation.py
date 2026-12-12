@@ -6,9 +6,9 @@ schools.address_id) now that the referenced tables exist.
 from __future__ import annotations
 
 import sqlalchemy as sa
-from alembic import op
 from sqlalchemy.dialects import postgresql
 
+from alembic import op
 from app.db.rls import (
     ORG_SCOPED_TABLES,
     drop_policy_sql,

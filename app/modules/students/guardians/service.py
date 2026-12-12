@@ -7,10 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.context import RequestContext
 from app.core.errors import ConflictError, InvalidRequestError, NotFoundError
 from app.modules.people.models import Person
+from app.modules.platform_.audit.service import audit, snapshot
 from app.modules.students.guardians import repository
 from app.modules.students.guardians.schemas import GuardianCreate, GuardianUpdate
 from app.modules.students.models import Student, StudentGuardian
-from app.modules.platform_.audit.service import audit, snapshot
 
 _SNAPSHOT_FIELDS = ["student_id", "guardian_person_id", "relationship", "is_primary",
                     "is_emergency_contact", "can_pickup"]

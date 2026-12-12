@@ -9,7 +9,11 @@ from app.core.pagination import CursorPage
 from app.db.session import SessionDep
 from app.modules.notifications import service
 from app.modules.notifications.permissions import P_NOTIFICATION_LIST, P_NOTIFICATION_UPDATE
-from app.modules.notifications.schemas import NotificationListParams, NotificationRead, UnreadCountResponse
+from app.modules.notifications.schemas import (
+    NotificationListParams,
+    NotificationRead,
+    UnreadCountResponse,
+)
 
 router = APIRouter(prefix="/notifications", tags=["Notifications"])
 

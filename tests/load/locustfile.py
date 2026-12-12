@@ -31,7 +31,7 @@ import io
 import os
 import time
 
-from locust import HttpUser, constant_throughput, task, between, tag
+from locust import HttpUser, between, constant_throughput, tag, task
 
 USERNAME = os.environ.get("LOCUST_USERNAME", "admin@demo.test")
 PASSWORD = os.environ.get("LOCUST_PASSWORD", "changeme")

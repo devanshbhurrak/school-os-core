@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 import sqlalchemy as sa
-from alembic import op
 
+from alembic import op
 from app.db.rls import drop_policy_sql, org_scoped_policy_sql
 
 revision = "0019_notifications"

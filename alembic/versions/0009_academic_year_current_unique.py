@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0009_academic_year_current_unique"
+revision = "0009_academic_year_curr_unique"
 down_revision = "0008_actor_columns_org_school"
 branch_labels = None
 depends_on = None

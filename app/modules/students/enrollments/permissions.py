@@ -9,3 +9,4 @@ ENROLLMENT_CREATE = registry.register("students", "enrollment", Action.CREATE, "
 ENROLLMENT_UPDATE = registry.register("students", "enrollment", Action.UPDATE, "Update enrollment")
 ENROLLMENT_DELETE = registry.register("students", "enrollment", Action.DELETE, "Delete enrollment")
 ENROLLMENT_TRANSFER = registry.register("students", "enrollment", "transfer", "Transfer student")
+ENROLLMENT_PROMOTE = registry.register("students", "enrollment", "promote", "Promote student")

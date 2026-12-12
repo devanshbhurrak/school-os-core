@@ -11,7 +11,8 @@ Event contract (payloads written by domain services):
 from __future__ import annotations
 
 import logging
-from typing import Any, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 from sqlalchemy import distinct, select
 from sqlalchemy.ext.asyncio import AsyncSession

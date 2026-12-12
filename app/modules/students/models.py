@@ -11,7 +11,12 @@ from sqlalchemy.orm import relationship as orm_relationship
 from app.db.base import Base
 from app.db.mixins import ActorMixin, PKMixin, SoftDeleteMixin, TimestampMixin, VersionMixin
 from app.db.types import ULIDType, enum_check
-from app.modules.students.enums import EnrollmentStatus, EnrollmentType, GuardianRelationship, StudentStatus
+from app.modules.students.enums import (
+    EnrollmentStatus,
+    EnrollmentType,
+    GuardianRelationship,
+    StudentStatus,
+)
 
 if TYPE_CHECKING:
     from app.modules.academic.models import AcademicYear, Cohort
@@ -45,7 +50,7 @@ class Student(PKMixin, TimestampMixin, VersionMixin, SoftDeleteMixin, ActorMixin
     withdrawal_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
     # Relationship for eager loading
-    person: Mapped["Person"] = orm_relationship(
+    person: Mapped[Person] = orm_relationship(
         "Person", foreign_keys=[person_id], lazy="raise"
     )
 
@@ -79,6 +84,12 @@ class StudentEnrollment(PKMixin, TimestampMixin, VersionMixin, ActorMixin, Base)
     cohort_id: Mapped[str] = mapped_column(
         ULIDType, ForeignKey("cohorts.id", ondelete="RESTRICT"), nullable=False, index=True
     )
+    promoted_from_enrollment_id: Mapped[str | None] = mapped_column(
+        ULIDType,
+        ForeignKey("student_enrollments.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
     roll_number: Mapped[str | None] = mapped_column(String(20), nullable=True)
     start_date: Mapped[date] = mapped_column(Date, nullable=False)
     end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -96,9 +107,15 @@ class StudentEnrollment(PKMixin, TimestampMixin, VersionMixin, ActorMixin, Base)
     )
 
     # Relationships for eager loading
-    student: Mapped["Student"] = orm_relationship("Student", foreign_keys=[student_id], lazy="raise")
-    cohort: Mapped["Cohort"] = orm_relationship("Cohort", foreign_keys=[cohort_id], lazy="raise")
-    academic_year: Mapped["AcademicYear"] = orm_relationship(
+    student: Mapped[Student] = orm_relationship("Student", foreign_keys=[student_id], lazy="raise")
+    cohort: Mapped[Cohort] = orm_relationship("Cohort", foreign_keys=[cohort_id], lazy="raise")
+    promoted_from_enrollment: Mapped[StudentEnrollment | None] = orm_relationship(
+        "StudentEnrollment",
+        foreign_keys=[promoted_from_enrollment_id],
+        lazy="raise",
+        remote_side="StudentEnrollment.id",
+    )
+    academic_year: Mapped[AcademicYear] = orm_relationship(
         "AcademicYear", foreign_keys=[academic_year_id], lazy="raise"
     )
 
@@ -133,7 +150,7 @@ class StudentGuardian(PKMixin, TimestampMixin, ActorMixin, Base):
     is_emergency_contact: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     can_pickup: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
-    guardian_person: Mapped["Person"] = orm_relationship(
+    guardian_person: Mapped[Person] = orm_relationship(
         "Person", foreign_keys="StudentGuardian.guardian_person_id", lazy="raise"
     )
 

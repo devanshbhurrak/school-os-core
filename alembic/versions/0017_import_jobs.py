@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 import sqlalchemy as sa
-from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
+from alembic import op
 from app.db.rls import drop_policy_sql, school_scoped_policy_sql
 
 revision = "0017_import_jobs"

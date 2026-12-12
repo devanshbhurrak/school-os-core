@@ -25,6 +25,9 @@ from app.modules.academic.academic_years import permissions as _ay_p  # noqa: E4
 from app.modules.academic.class_subjects import permissions as _cs_p  # noqa: E402, F401
 from app.modules.academic.cohorts import permissions as _coh_p  # noqa: E402, F401
 from app.modules.academic.subjects import permissions as _sub_p  # noqa: E402, F401
+from app.modules.announcements import permissions as _announcements_p  # noqa: E402, F401
+from app.modules.attendance import permissions as _attendance_p  # noqa: E402, F401
+from app.modules.bulk_import import permissions as _bulk_import_p  # noqa: E402, F401
 from app.modules.iam.memberships import permissions as _mp  # noqa: E402, F401
 from app.modules.iam.organizations import permissions as _op  # noqa: E402, F401
 from app.modules.iam.roles import permissions as _rp  # noqa: E402, F401
@@ -38,9 +41,6 @@ from app.modules.students.enrollments import permissions as _enrollment_p  # noq
 from app.modules.students.guardians import permissions as _guardian_p  # noqa: E402, F401
 from app.modules.teachers import permissions as _teachers_p  # noqa: E402, F401
 from app.modules.timetables import permissions as _timetables_p  # noqa: E402, F401
-from app.modules.announcements import permissions as _announcements_p  # noqa: E402, F401
-from app.modules.attendance import permissions as _attendance_p  # noqa: E402, F401
-from app.modules.bulk_import import permissions as _bulk_import_p  # noqa: E402, F401
 
 logger = structlog.get_logger(__name__)
 

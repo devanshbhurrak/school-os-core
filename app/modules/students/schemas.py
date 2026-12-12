@@ -47,7 +47,7 @@ class StudentRead(BaseModel):
     person_primary_phone: str | None = None
 
     @classmethod
-    def from_orm_with_person(cls, student: object) -> "StudentRead":
+    def from_orm_with_person(cls, student: object) -> StudentRead:
         person = getattr(student, "person", None)
         data = cls.model_validate(student)
         if person is not None:

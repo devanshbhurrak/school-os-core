@@ -13,6 +13,7 @@ from app.modules.students.enrollments.permissions import (
     ENROLLMENT_CREATE,
     ENROLLMENT_DELETE,
     ENROLLMENT_LIST,
+    ENROLLMENT_PROMOTE,
     ENROLLMENT_READ,
     ENROLLMENT_TRANSFER,
     ENROLLMENT_UPDATE,
@@ -22,6 +23,10 @@ from app.modules.students.enrollments.schemas import (
     EnrollmentRead,
     EnrollmentTransfer,
     EnrollmentUpdate,
+    PromotionExecuteRequest,
+    PromotionExecuteResponse,
+    PromotionPreviewRequest,
+    PromotionPreviewResponse,
 )
 from app.modules.students.enums import EnrollmentStatus
 
@@ -110,3 +115,21 @@ async def transfer_enrollment(
 ):
     obj = await service.transfer(session, ctx, enrollment_id, data)
     return EnrollmentRead.from_orm_with_relations(obj)
+
+
+@router.post("/promotion/preview", response_model=PromotionPreviewResponse)
+async def preview_promotion_endpoint(
+    data: PromotionPreviewRequest,
+    ctx: RequestContext = Depends(require(ENROLLMENT_PROMOTE)),
+    session: SessionDep = None,
+):
+    return await service.preview_promotion(session, ctx, data.source_academic_year_id, data.destination_academic_year_id)
+
+
+@router.post("/promotion/execute", response_model=PromotionExecuteResponse)
+async def execute_promotion_endpoint(
+    data: PromotionExecuteRequest,
+    ctx: RequestContext = Depends(require(ENROLLMENT_PROMOTE)),
+    session: SessionDep = None,
+):
+    return await service.execute_promotion(session, ctx, data.source_academic_year_id, data.destination_academic_year_id, data.assignments)

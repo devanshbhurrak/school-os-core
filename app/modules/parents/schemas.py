@@ -42,7 +42,7 @@ class ParentRead(BaseModel):
     primary_phone: str | None = None
 
     @classmethod
-    def from_orm_with_person(cls, parent: object) -> "ParentRead":
+    def from_orm_with_person(cls, parent: object) -> ParentRead:
         person = getattr(parent, "person", None)
         data = cls.model_validate(parent)
         if person is not None:
@@ -89,7 +89,7 @@ class StudentParentRead(BaseModel):
     workplace: str | None = None
 
     @classmethod
-    def from_orm_with_parent(cls, link: object) -> "StudentParentRead":
+    def from_orm_with_parent(cls, link: object) -> StudentParentRead:
         data = cls.model_validate(link)
         parent = getattr(link, "parent", None)
         if parent is not None:

@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 import sqlalchemy as sa
-from alembic import op
 
+from alembic import op
 from app.db.rls import SCHOOL_SCOPED_TABLES, drop_policy_sql, school_scoped_policy_sql
 
 revision = "0007_academic_foundation"

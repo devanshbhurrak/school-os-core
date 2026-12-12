@@ -10,11 +10,16 @@ from app.core.context import RequestContext
 from app.core.errors import ConflictError, InvalidRequestError, NotFoundError, StaleResourceError
 from app.modules.academic.models import AcademicYear, Cohort
 from app.modules.people.models import Person
+from app.modules.platform_.audit.service import audit, snapshot
 from app.modules.teachers import repository
 from app.modules.teachers.enums import AssignmentStatus
 from app.modules.teachers.models import Teacher, TeacherAssignment
-from app.modules.teachers.schemas import AssignmentCreate, AssignmentUpdate, TeacherCreate, TeacherUpdate
-from app.modules.platform_.audit.service import audit, snapshot
+from app.modules.teachers.schemas import (
+    AssignmentCreate,
+    AssignmentUpdate,
+    TeacherCreate,
+    TeacherUpdate,
+)
 
 _TEACHER_SNAPSHOT_FIELDS = ["employee_number", "designation", "status"]
 _ASSIGNMENT_SNAPSHOT_FIELDS = ["role", "status"]

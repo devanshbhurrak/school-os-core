@@ -40,7 +40,7 @@ class Parent(PKMixin, TimestampMixin, VersionMixin, SoftDeleteMixin, ActorMixin,
         server_default=ParentStatus.ACTIVE.value,
     )
 
-    person: Mapped["Person"] = orm_relationship(
+    person: Mapped[Person] = orm_relationship(
         "Person", foreign_keys=[person_id], lazy="raise"
     )
 
@@ -72,10 +72,10 @@ class StudentParent(PKMixin, TimestampMixin, ActorMixin, Base):
     is_emergency_contact: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     can_pickup: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
-    parent: Mapped["Parent"] = orm_relationship(
+    parent: Mapped[Parent] = orm_relationship(
         "Parent", foreign_keys=[parent_id], lazy="raise"
     )
-    student: Mapped["Student"] = orm_relationship(
+    student: Mapped[Student] = orm_relationship(
         "Student", foreign_keys=[student_id], lazy="raise"
     )
 

@@ -11,15 +11,15 @@ from app.db.session import SessionDep
 from app.modules.timetables import repository, service
 from app.modules.timetables.models import TimetableSlot
 from app.modules.timetables.permissions import (
+    P_TIMETABLE_CREATE,
+    P_TIMETABLE_LIST,
+    P_TIMETABLE_READ,
+    P_TIMETABLE_UPDATE,
     PERIOD_CREATE,
     PERIOD_DELETE,
     PERIOD_LIST,
     PERIOD_READ,
     PERIOD_UPDATE,
-    P_TIMETABLE_CREATE,
-    P_TIMETABLE_LIST,
-    P_TIMETABLE_READ,
-    P_TIMETABLE_UPDATE,
     SLOT_CREATE,
     SLOT_DELETE,
     SLOT_LIST,
@@ -33,10 +33,10 @@ from app.modules.timetables.schemas import (
     PublishResult,
     TimetableCreate,
     TimetableRead,
-    TimetableUpdate,
     TimetableSlotCreate,
     TimetableSlotRead,
     TimetableSlotUpdate,
+    TimetableUpdate,
 )
 
 router = APIRouter(tags=["timetables"])

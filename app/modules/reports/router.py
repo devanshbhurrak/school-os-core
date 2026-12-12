@@ -12,7 +12,7 @@ from app.core.pagination import CursorPage, CursorParams
 from app.db.session import SessionDep
 from app.modules.reports import repository, service
 from app.modules.reports.permissions import P_EXPORT_CREATE, P_EXPORT_LIST, P_EXPORT_READ
-from app.modules.reports.schemas import ExportJobListParams, ExportJobRead, ExportRequest
+from app.modules.reports.schemas import ExportJobRead, ExportRequest
 
 router = APIRouter(prefix="/reports", tags=["Reports"])
 

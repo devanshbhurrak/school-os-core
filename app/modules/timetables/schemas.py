@@ -7,7 +7,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.modules.timetables.enums import DayOfWeek, PeriodType, TimetableSlotStatus
 
-
 # ---------------------------------------------------------------------------
 # Timetable Header
 # ---------------------------------------------------------------------------

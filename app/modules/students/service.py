@@ -9,10 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.context import RequestContext
 from app.core.errors import ConflictError, InvalidRequestError, NotFoundError, StaleResourceError
 from app.modules.people.models import Person
+from app.modules.platform_.audit.service import audit, snapshot
 from app.modules.students import repository
 from app.modules.students.models import Student
 from app.modules.students.schemas import StudentCreate, StudentUpdate
-from app.modules.platform_.audit.service import audit, snapshot
 
 _SNAPSHOT_FIELDS = ["admission_number", "status", "admission_date"]
 

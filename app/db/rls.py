@@ -122,7 +122,6 @@ ORG_SCOPED_TABLES: tuple[str, ...] = (
     "contacts",
     "memberships",
     "roles",
-    "notifications",
 )
 
 # Tables protected by school-level RLS. Empty in Phase 1; future modules
