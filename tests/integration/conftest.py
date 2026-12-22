@@ -26,7 +26,9 @@ import asyncio
 import os
 import subprocess
 import sys
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 # --- Environment must be set before any app.* import ----------------------
@@ -55,13 +57,13 @@ os.environ["TEST_DATABASE_URL"] = _MIGRATOR_URL
 os.environ["SYNC_DATABASE_URL"] = _MIGRATOR_URL
 # Keep IP rate limiting out of the way so DB-level lockout / reset flows can
 # be exercised directly (the limiter is still cleared per test).
-os.environ.setdefault("LOGIN_RATE_LIMIT_PER_MINUTE", "1000")
-os.environ.setdefault("PASSWORD_RESET_RATE_LIMIT_PER_HOUR", "1000")
+os.environ["LOGIN_RATE_LIMIT_PER_MINUTE"] = "1000"
+os.environ["PASSWORD_RESET_RATE_LIMIT_PER_HOUR"] = "1000"
 
 # Only used to create the test database and grant schema privileges.
 _SUPERUSER_URL = os.environ.get(
     "TEST_SUPERUSER_URL",
-    "postgresql+asyncpg://postgres:root@localhost:5432/postgres",
+    "postgresql+asyncpg://postgres:postgres@localhost:5432/postgres",
 )
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -73,10 +75,6 @@ from app.core.config import get_settings  # noqa: E402
 get_settings.cache_clear()
 
 # Populate the permission registry (required by the sync_roles catalog).
-from datetime import date
-
-from datetime import date
-
 from sqlalchemy import select, text  # noqa: E402
 from sqlalchemy.ext.asyncio import (  # noqa: E402
     AsyncSession,
@@ -87,8 +85,10 @@ from sqlalchemy.orm import selectinload  # noqa: E402
 from sqlalchemy.pool import NullPool  # noqa: E402
 
 from app.core.hashing import hash_password  # noqa: E402
+from app.core.permission_discovery import load_permission_modules  # noqa: E402
 from app.core.permissions import registry  # noqa: E402
-from app.core.ratelimit import login_limiter, password_reset_limiter  # noqa: E402
+from app.core.ratelimit import limiter, login_limiter, password_reset_limiter  # noqa: E402
+from app.db.rls import set_tenant_context  # noqa: E402
 from app.db.session import async_session_factory  # noqa: E402
 from app.db.types import gen_ulid  # noqa: E402
 from app.modules.academic.academic_classes import permissions as _acl_p  # noqa: E402, F401
@@ -96,11 +96,8 @@ from app.modules.academic.academic_terms import permissions as _at_p  # noqa: E4
 from app.modules.academic.academic_years import permissions as _ay_p  # noqa: E402, F401
 from app.modules.academic.class_subjects import permissions as _cs_p  # noqa: E402, F401
 from app.modules.academic.cohorts import permissions as _coh_p  # noqa: E402, F401
+from app.modules.academic.models import AcademicYear, Cohort  # noqa: E402
 from app.modules.academic.subjects import permissions as _sub_p  # noqa: E402, F401
-from app.modules.academic.models import AcademicClass, AcademicYear, Cohort
-from app.modules.students.models import Student, StudentEnrollment
-from app.modules.students.enums import StudentStatus, EnrollmentStatus
-from app.modules.academic.enums import AcademicClassStatus
 from app.modules.iam.models import (  # noqa: E402
     Membership,
     MembershipRole,
@@ -122,12 +119,16 @@ from app.modules.people.persons import permissions as _pp  # noqa: E402, F401
 from app.modules.platform_.audit import permissions as _audit_p  # noqa: E402, F401
 from app.modules.students import permissions as _students_p  # noqa: E402, F401
 from app.modules.students.enrollments import permissions as _enrollment_p  # noqa: E402, F401
+from app.modules.students.enums import StudentStatus  # noqa: E402
 from app.modules.students.guardians import permissions as _guardian_p  # noqa: E402, F401
+from app.modules.students.models import Student  # noqa: E402
 from app.modules.teachers import permissions as _teachers_p  # noqa: E402, F401
 from app.modules.timetables import permissions as _timetables_p  # noqa: E402, F401
 
 # Imports the role catalog (and the permission modules it needs).
 from scripts.sync_roles import ROLE_CATALOG  # noqa: E402
+
+load_permission_modules()
 
 _migrator_engine = create_async_engine(
     _MIGRATOR_URL, poolclass=NullPool, pool_pre_ping=True
@@ -225,6 +226,21 @@ async def _ensure_database() -> None:
     test_admin = admin.set(database=_TEST_DB)
     conn = await asyncpg.connect(dsn=test_admin.render_as_string(hide_password=False))
     try:
+        # Run the same init logic as scripts/db/init.sh for the test database
+        # WITH ADMIN OPTION like the init script - migration will then be a no-op
+        await conn.execute("""
+            DO $$
+            BEGIN
+                IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'app_user') THEN
+                    CREATE ROLE app_user NOLOGIN;
+                END IF;
+                IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'app_migrator') THEN
+                    CREATE ROLE app_migrator NOLOGIN BYPASSRLS;
+                END IF;
+            END $$;
+        """)
+        await conn.execute("GRANT app_user TO school_os_app WITH ADMIN OPTION")
+        await conn.execute("GRANT app_migrator TO school_os_migrator WITH ADMIN OPTION")
         await conn.execute("GRANT CREATE, USAGE ON SCHEMA public TO school_os_migrator")
         await conn.execute("GRANT USAGE ON SCHEMA public TO school_os_app")
     finally:
@@ -250,7 +266,8 @@ async def _sync_system_data(session: AsyncSession) -> None:
     declared = registry.all()
     existing = {row.code: row for row in (await session.scalars(select(Permission))).all()}
     for permission in declared:
-        if permission.code not in existing:
+        row = existing.get(permission.code)
+        if row is None:
             session.add(
                 Permission(
                     id=gen_ulid(),
@@ -259,8 +276,11 @@ async def _sync_system_data(session: AsyncSession) -> None:
                     resource=permission.resource,
                     action=permission.action,
                     description=permission.description,
+                    platform_only=permission.platform_only,
                 )
             )
+        else:
+            row.platform_only = permission.platform_only
     await session.flush()
 
     permission_ids = {
@@ -447,6 +467,7 @@ async def _clean_db(migrated_database, migrator_session) -> None:
     async with migrator_session.begin():
         await _truncate_all(migrator_session)
         await _sync_system_data(migrator_session)
+    limiter._storage.reset()
     login_limiter._hits.clear()
     password_reset_limiter._hits.clear()
     yield
@@ -484,23 +505,20 @@ async def client(app):
 
 
 @pytest.fixture
-async def app_session() -> AsyncSession:
-    """RLS-enforced session (school_os_app) already inside a transaction."""
+async def app_session(seeded_world: World) -> AsyncSession:
+    """RLS-enforced session (school_os_app) bound to the seeded school."""
     async with async_session_factory() as session, session.begin():
+        await set_tenant_context(
+            session,
+            school_id=seeded_world.school_a1_id,
+            organization_id=seeded_world.org_a_id,
+        )
         yield session
 
 
 # =========================================================================
 # Context and factory fixtures for integration tests
 # =========================================================================
-
-from dataclasses import dataclass
-from typing import Callable, Awaitable
-
-from app.modules.academic.models import AcademicClass, AcademicYear, Cohort
-from app.modules.students.models import Student, StudentEnrollment
-from app.modules.students.enums import StudentStatus, EnrollmentStatus
-from app.modules.academic.enums import AcademicClassStatus
 
 
 @dataclass(frozen=True, slots=True)
@@ -588,7 +606,7 @@ def student_factory(app_session: AsyncSession, ctx: TestContext) -> Callable[...
         )
         app_session.add(person)
         await app_session.flush()
-        
+
         student = Student(
             school_id=ctx.school_id,
             organization_id=ctx.organization_id,

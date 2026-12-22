@@ -207,3 +207,31 @@ async def test_parent_cannot_access_audit_logs(seeded_world, client):
         headers=auth(seeded_world.parent_a1.id),
     )
     assert resp.status_code == 403
+
+
+async def test_school_admin_cannot_access_platform_outbox(seeded_world, client):
+    """School admins cannot read the RLS-exempt platform outbox."""
+    resp = await client.get(
+        "/api/v1/platform/outbox",
+        headers=auth(seeded_world.school_admin_a1.id),
+    )
+    assert resp.status_code == 403
+
+
+async def test_school_admin_cannot_access_platform_feature_flags(seeded_world, client):
+    """School admins cannot read the RLS-exempt feature flag table."""
+    resp = await client.get(
+        "/api/v1/platform/feature-flags",
+        headers=auth(seeded_world.school_admin_a1.id),
+    )
+    assert resp.status_code == 403
+
+
+async def test_school_admin_cannot_toggle_platform_admin(seeded_world, client):
+    """Tenant administrators cannot grant platform-admin status."""
+    resp = await client.patch(
+        f"/api/v1/users/{seeded_world.teacher_a1.id}/platform-admin",
+        json={"is_platform_admin": True, "version": 1},
+        headers=auth(seeded_world.school_admin_a1.id),
+    )
+    assert resp.status_code == 403

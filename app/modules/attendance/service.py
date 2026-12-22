@@ -180,7 +180,7 @@ async def submit_session(
     attendance_session = await _get_owned_session(session, ctx, session_id)
 
     if attendance_session.status != AttendanceSessionStatus.DRAFT.value:
-        raise ForbiddenError(
+        raise ConflictError(
             "Only DRAFT sessions can be submitted.",
             code="SESSION_NOT_SUBMITTABLE",
         )

@@ -41,6 +41,7 @@ async def _setup_academic_stack(client, user_id: str, school_id: str, suffix: st
     cohort = (await client.post(
         "/api/v1/cohorts",
         json={
+            "code": f"{suffix}-SEC",
             "name": f"Section {suffix}",
             "academic_year_id": year["id"],
             "academic_class_id": cls["id"],
@@ -163,7 +164,11 @@ async def test_concurrent_attendance_submit_second_writer_gets_stale(seeded_worl
     )
 
     loser = resp_a if resp_a.status_code == 409 else resp_b
-    assert loser.json()["error"]["code"] in {"STALE_RESOURCE", "ALREADY_SUBMITTED"}
+    assert loser.json()["error"]["code"] in {
+        "STALE_RESOURCE",
+        "ALREADY_SUBMITTED",
+        "SESSION_NOT_SUBMITTABLE",
+    }
 
 
 async def test_concurrent_teacher_assignment_conflict(seeded_world, client):

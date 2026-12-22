@@ -161,7 +161,8 @@ async def test_me_reflects_principal(seeded_world, client):
     assert body["user_id"] == seeded_world.admin_a.id
     assert body["organization_id"] == seeded_world.org_a_id
     assert body["school_id"] == seeded_world.school_a1_id
-    assert "iam.organization.create" in body["permissions"]
+    assert "iam.organization.create" not in body["permissions"]
+    assert "iam.school.create" in body["permissions"]
 
 
 async def test_suspended_user_token_is_rejected(seeded_world, client):

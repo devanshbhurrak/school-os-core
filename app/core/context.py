@@ -108,6 +108,7 @@ async def get_context(
         session,
         school_id=principal.school_id,
         organization_id=principal.organization_id,
+        is_platform_admin=principal.is_platform_admin,
     )
 
     request_id = get_request_id(request)

@@ -30,6 +30,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.db.rls import clear_principal_identity, set_principal_context, set_tenant_context
 from app.db.session import async_session_factory
 from app.modules.platform_.enums import OutboxStatus
 from app.modules.platform_.models import OutboxEvent
@@ -96,6 +97,14 @@ async def _process_event(session: AsyncSession, event: OutboxEvent) -> None:
         await session.flush()
         logger.warning("outbox_no_handler", extra={"event": event.event_name})
         return
+
+    await set_principal_context(session, user_id=event.actor_user_id)
+    await set_tenant_context(
+        session,
+        organization_id=event.organization_id,
+        school_id=event.school_id,
+    )
+    await clear_principal_identity(session)
 
     envelope = {
         "event_id": event.id,

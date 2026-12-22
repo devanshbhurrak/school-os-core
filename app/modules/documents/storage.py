@@ -19,6 +19,7 @@ server-side HEAD check in `confirm_upload` is the authoritative enforcement.
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 import mimetypes
 from dataclasses import dataclass
@@ -171,10 +172,8 @@ def get_object_bytes(key: str, max_bytes: int = 2_097_152) -> bytes:
     try:
         return body.read(max_bytes)
     finally:
-        try:
+        with contextlib.suppress(Exception):  # pragma: no cover - defensive
             body.close()
-        except Exception:  # pragma: no cover - defensive
-            pass
 
 
 def detect_mime(sample: bytes, filename: str | None = None) -> str | None:

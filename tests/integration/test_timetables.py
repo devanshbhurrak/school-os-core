@@ -37,7 +37,12 @@ async def _create_cohort(client, user_id: str, school_id: str, academic_year_id:
 
     resp = await client.post(
         "/api/v1/cohorts",
-        json={"name": name, "academic_class_id": cls_id, "academic_year_id": academic_year_id},
+        json={
+            "code": name.upper().replace(" ", "-"),
+            "name": name,
+            "academic_class_id": cls_id,
+            "academic_year_id": academic_year_id,
+        },
         headers=school_auth(user_id, school_id),
     )
     assert resp.status_code == 201
@@ -176,12 +181,12 @@ async def test_teacher_conflict_detection(seeded_world, client):
 
     cohort1_resp = await client.post(
         "/api/v1/cohorts",
-        json={"name": "10A", "academic_class_id": cls_id, "academic_year_id": year["id"]},
+        json={"code": "10A", "name": "10A", "academic_class_id": cls_id, "academic_year_id": year["id"]},
         headers=school_auth(seeded_world.school_admin_a1.id, seeded_world.school_a1_id),
     )
     cohort2_resp = await client.post(
         "/api/v1/cohorts",
-        json={"name": "10B", "academic_class_id": cls_id, "academic_year_id": year["id"]},
+        json={"code": "10B", "name": "10B", "academic_class_id": cls_id, "academic_year_id": year["id"]},
         headers=school_auth(seeded_world.school_admin_a1.id, seeded_world.school_a1_id),
     )
     assert cohort1_resp.status_code == 201

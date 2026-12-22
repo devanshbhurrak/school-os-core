@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.context import RequestContext
 from app.core.errors import (
     ConflictError,
-    ForbiddenError,
     InvalidRequestError,
     NotFoundError,
     StaleResourceError,
@@ -22,6 +21,7 @@ from app.modules.iam.memberships.schemas import (
     RoleGrantCreate,
 )
 from app.modules.iam.models import Membership, MembershipRole
+from app.modules.iam.roles import authority as roles_authority
 from app.modules.iam.roles import repository as roles_repository
 from app.modules.iam.schools import repository as schools_repository
 from app.modules.iam.users import repository as users_repository
@@ -53,6 +53,14 @@ async def create(session: AsyncSession, ctx: RequestContext, data: MembershipCre
             details={"membership_id": existing.id},
         )
 
+    roles = []
+    for role_id in data.role_ids:
+        role = await roles_repository.get_org_role(session, ctx.organization_id, role_id)
+        if role is None or role.archived_at is not None:
+            raise NotFoundError("A requested role was not found.", code="ROLE_NOT_FOUND")
+        await roles_authority.assert_grantable_role(session, ctx, role)
+        roles.append(role)
+
     memberships = Membership(
         user_id=data.user_id,
         organization_id=ctx.organization_id,
@@ -66,10 +74,7 @@ async def create(session: AsyncSession, ctx: RequestContext, data: MembershipCre
     session.add(memberships)
     await session.flush()
 
-    for role_id in data.role_ids:
-        role = await roles_repository.get_org_role(session, ctx.organization_id, role_id)
-        if role is None or role.archived_at is not None:
-            raise NotFoundError("A requested role was not found.", code="ROLE_NOT_FOUND")
+    for role in roles:
         session.add(
             MembershipRole(
                 membership_id=memberships.id,
@@ -152,8 +157,10 @@ async def grant_role(
     role = await roles_repository.get_org_role(session, membership.organization_id, data.role_id)
     if role is None or role.archived_at is not None:
         raise NotFoundError("The role was not found.", code="ROLE_NOT_FOUND")
-    if role.is_system and role.organization_id is None and role.scope_level == "PLATFORM":
-        raise ForbiddenError("This role cannot be granted.")
+
+    await roles_authority.assert_grantable_role(
+        session, ctx, role, data.data_scope
+    )
 
     existing = await session.scalar(
         select(MembershipRole).where(

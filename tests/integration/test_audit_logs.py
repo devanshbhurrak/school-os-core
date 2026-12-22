@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 
 from app.core.security import create_access_token
+from app.db.types import gen_ulid
 from app.modules.iam.models import User
 from app.modules.platform_.models import AuditLog
 
@@ -30,7 +31,7 @@ def _audit_row(
         actor_user_id=actor_user_id,
         action=action,
         entity_type=entity_type,
-        entity_id="entity-1",
+        entity_id=gen_ulid(),
         summary=summary,
         request_id="req-1",
         created_at=datetime.now(UTC) - timedelta(minutes=1),

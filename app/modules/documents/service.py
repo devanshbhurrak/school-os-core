@@ -15,6 +15,7 @@ from app.core.errors import (
     RequestTimeoutError,
 )
 from app.core.pagination import CursorPage
+from app.db.types import gen_ulid
 from app.modules.documents import repository
 from app.modules.documents.enums import DocumentStatus
 from app.modules.documents.models import Document
@@ -60,26 +61,26 @@ async def request_upload(
             f"MIME type {payload.mime_type!r} is not allowed."
         )
 
+    doc_id = gen_ulid()
+    storage_key = (
+        f"{ctx.organization_id}/{ctx.school_id}/{payload.entity_type}"
+        f"/{payload.entity_id}/{doc_id}/{payload.original_filename}"
+    )
     doc = Document(
+        id=doc_id,
         school_id=ctx.school_id,
         organization_id=ctx.organization_id,
         entity_type=payload.entity_type,
         entity_id=payload.entity_id,
         document_type=payload.document_type,
         original_filename=payload.original_filename,
+        storage_key=storage_key,
         mime_type=payload.mime_type,
         file_size=payload.file_size,
         status=DocumentStatus.PENDING_UPLOAD.value,
         created_by_id=ctx.user_id,
     )
     await repository.create(session, doc)
-
-    storage_key = (
-        f"{ctx.organization_id}/{ctx.school_id}/{payload.entity_type}"
-        f"/{payload.entity_id}/{doc.id}/{payload.original_filename}"
-    )
-    doc.storage_key = storage_key
-    await session.flush()
 
     upload_url = generate_upload_url(storage_key, payload.mime_type)
 

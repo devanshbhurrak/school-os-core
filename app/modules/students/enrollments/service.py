@@ -381,7 +381,6 @@ async def preview_promotion(
         )
     )
     dest_cohort_list = dest_cohorts.all()
-    dest_cohort_by_id = {c.id: c for c in dest_cohort_list}
 
     items: list[PromotionPreviewItem] = []
     eligible_count = 0
@@ -749,14 +748,3 @@ async def execute_promotion(
         error_count=error_count,
         results=results,
     )
-
-
-async def get_owned(
-    session: AsyncSession, ctx: RequestContext, enrollment_id: str
-) -> StudentEnrollment:
-    if ctx.school_id is None:
-        raise NotFoundError("The enrollment was not found.", code="ENROLLMENT_NOT_FOUND")
-    obj = await repository.get_by_id(session, enrollment_id, ctx.school_id)
-    if obj is None:
-        raise NotFoundError("The enrollment was not found.", code="ENROLLMENT_NOT_FOUND")
-    return obj

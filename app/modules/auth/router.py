@@ -40,7 +40,7 @@ class ResetAccepted(BaseModel):
 
 
 @router.post("/login", response_model=LoginResponse)
-@limiter.limit("10/minute")
+@limiter.limit(lambda: f"{get_settings().login_rate_limit_per_minute}/minute")
 async def login(
     data: LoginRequest,
     request: Request,
@@ -98,7 +98,7 @@ async def logout(
 
 
 @router.post("/password-reset", response_model=ResetAccepted, status_code=status.HTTP_202_ACCEPTED)
-@limiter.limit("5/minute")
+@limiter.limit(lambda: f"{get_settings().password_reset_rate_limit_per_hour}/hour")
 async def request_password_reset(
     data: PasswordResetRequest,
     request: Request,

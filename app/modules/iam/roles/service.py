@@ -14,8 +14,9 @@ from app.core.errors import (
     NotFoundError,
     StaleResourceError,
 )
+from app.core.permissions import DataScope
 from app.modules.iam.models import Permission, Role, RolePermission
-from app.modules.iam.roles import repository
+from app.modules.iam.roles import authority, repository
 from app.modules.iam.roles.schemas import RoleCreate, RoleUpdate
 from app.modules.platform_.audit.service import audit, snapshot
 
@@ -52,6 +53,11 @@ async def create(session: AsyncSession, ctx: RequestContext, data: RoleCreate) -
         )
 
     permissions = await _fetch_permissions(session, data.permission_codes)
+    await authority.assert_grantable_permission_codes(
+        session, ctx, data.permission_codes, data.data_scope
+    )
+    await authority.assert_grantable_scope(ctx, data.data_scope)
+    await authority.assert_grantable_scope_level(ctx, data.scope_level)
     role = Role(
         organization_id=ctx.organization_id,
         code=data.code,
@@ -90,6 +96,18 @@ async def update(
 
     payload = data.model_dump(exclude={"version", "permission_codes"}, exclude_none=True)
     permission_codes = data.permission_codes
+
+    scope_value = payload.get("data_scope")
+    if scope_value is None:
+        final_scope = DataScope(role.data_scope)
+    else:
+        final_scope = DataScope(scope_value.value if hasattr(scope_value, "value") else scope_value)
+    checked_codes = permission_codes if permission_codes is not None else _permission_codes(role)
+    await authority.assert_grantable_permission_codes(session, ctx, checked_codes, final_scope)
+    await authority.assert_grantable_scope(ctx, final_scope)
+    scope_level_value = payload.get("scope_level")
+    if scope_level_value is not None:
+        await authority.assert_grantable_scope_level(ctx, scope_level_value)
 
     before = snapshot(role, _SNAPSHOT_FIELDS)
     for field, value in payload.items():

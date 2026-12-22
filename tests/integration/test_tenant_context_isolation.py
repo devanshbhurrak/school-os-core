@@ -32,14 +32,14 @@ async def _gucs(session):
 
 
 async def test_context_is_set_and_reset_within_transaction(seeded_world, app_session):
-    assert await _gucs(app_session) == ("", "")
+    assert await _gucs(app_session) == (seeded_world.school_a1_id, seeded_world.org_a_id)
 
     await set_tenant_context(
         app_session,
-        organization_id=seeded_world.org_a_id,
-        school_id=seeded_world.school_a1_id,
+        organization_id=seeded_world.org_b_id,
+        school_id=seeded_world.school_b1_id,
     )
-    assert await _gucs(app_session) == (seeded_world.school_a1_id, seeded_world.org_a_id)
+    assert await _gucs(app_session) == (seeded_world.school_b1_id, seeded_world.org_b_id)
 
 
 async def test_new_transaction_has_no_tenant_context(seeded_world, client):

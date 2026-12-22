@@ -73,6 +73,7 @@ async def _create_cohort(client, user_id: str, school_id: str, academic_year_id:
     resp = await client.post(
         "/api/v1/cohorts",
         json={
+            "code": name.upper().replace(" ", "-"),
             "name": name,
             "academic_year_id": academic_year_id,
             "academic_class_id": academic_class_id,
@@ -205,7 +206,7 @@ async def test_duplicate_active_enrollment_same_student_year(seeded_world, clien
         student["id"], year["id"], cls["id"], cohort["id"],
     )
     assert resp2.status_code == 409
-    assert resp2.json()["code"] == "ALREADY_ENROLLED"
+    assert resp2.json()["error"]["code"] == "ALREADY_ENROLLED"
 
 
 async def test_transfer_enrollment(seeded_world, client):

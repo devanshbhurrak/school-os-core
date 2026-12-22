@@ -444,16 +444,15 @@ async def update_slot(
     effective_from = payload.get("effective_from", slot.effective_from)
     effective_to = payload.get("effective_to", slot.effective_to)
 
-    if "teacher_id" in payload:
-        if await repository.check_teacher_conflict(
-            session, teacher_id, period_definition_id, day_of_week,
-            effective_from, effective_to, exclude_id=slot.id
-        ):
-            raise ConflictError(
-                "This teacher already has an active slot at this period and day.",
-                code="TEACHER_CONFLICT",
-                details={"teacher_id": teacher_id},
-            )
+    if "teacher_id" in payload and await repository.check_teacher_conflict(
+        session, teacher_id, period_definition_id, day_of_week,
+        effective_from, effective_to, exclude_id=slot.id
+    ):
+        raise ConflictError(
+            "This teacher already has an active slot at this period and day.",
+            code="TEACHER_CONFLICT",
+            details={"teacher_id": teacher_id},
+        )
 
     # Check cohort conflict
     cohort_id = payload.get("cohort_id", slot.cohort_id)

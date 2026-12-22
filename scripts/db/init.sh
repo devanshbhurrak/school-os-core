@@ -17,9 +17,10 @@ EOSQL
 # to the schema owner, so the migration role must be granted it explicitly.
 for db in school_os school_os_test; do
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$db" <<-EOSQL
+        GRANT CREATE ON DATABASE "$db" TO school_os_migrator;
         GRANT CREATE, USAGE ON SCHEMA public TO school_os_migrator;
         GRANT USAGE ON SCHEMA public TO school_os_app;
-EOSQL
+    EOSQL
 done
 
 # The app role is a member of app_user; migration 0001 performs the grant
@@ -34,6 +35,6 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-'
             CREATE ROLE app_migrator NOLOGIN BYPASSRLS;
         END IF;
     END $$;
-    GRANT app_user TO school_os_app;
-    GRANT app_migrator TO school_os_migrator;
+    GRANT app_user TO school_os_app WITH ADMIN OPTION;
+    GRANT app_migrator TO school_os_migrator WITH ADMIN OPTION;
 EOSQL

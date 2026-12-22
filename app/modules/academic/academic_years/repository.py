@@ -27,19 +27,20 @@ async def get_by_code(session: AsyncSession, school_id: str, code: str) -> Acade
     return (await session.scalars(stmt)).first()
 
 
-async def unset_current(session: AsyncSession, school_id: str, exclude_id: str) -> None:
+async def unset_current(session: AsyncSession, school_id: str, exclude_id: str | None = None) -> None:
     """Clear is_current on all other years in this school."""
     stmt = (
         update(AcademicYear)
         .where(
             AcademicYear.school_id == school_id,
-            AcademicYear.id != exclude_id,
             AcademicYear.is_current.is_(True),
             AcademicYear.deleted_at.is_(None),
         )
         .values(is_current=False)
         .execution_options(synchronize_session="fetch")
     )
+    if exclude_id is not None:
+        stmt = stmt.where(AcademicYear.id != exclude_id)
     await session.execute(stmt)
 
 

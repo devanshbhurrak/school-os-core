@@ -23,6 +23,7 @@ import structlog
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.orm.exc import StaleDataError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 logger = structlog.get_logger("school_os.errors")
@@ -288,6 +289,24 @@ def register_exception_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=exc.status_code,
             content=_error_body(request, code, message, {}),
+        )
+
+    @app.exception_handler(StaleDataError)
+    async def handle_stale_data_error(request: Request, exc: StaleDataError) -> JSONResponse:
+        logger.warning(
+            "stale_data_conflict",
+            request_id=get_request_id(request),
+            path=request.url.path,
+            error=str(exc),
+        )
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=_error_body(
+                request,
+                ErrorCode.STALE_RESOURCE.value,
+                "The resource was modified by another request. Please refresh and try again.",
+                {},
+            ),
         )
 
     @app.exception_handler(Exception)

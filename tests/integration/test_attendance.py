@@ -46,10 +46,22 @@ async def _create_class(client, user_id: str, school_id: str, year_id: str, code
     return resp.json()
 
 
-async def _create_cohort(client, user_id: str, school_id: str, class_id: str, code: str = "SEC-A") -> dict:
+async def _create_cohort(
+    client,
+    user_id: str,
+    school_id: str,
+    academic_year_id: str,
+    class_id: str,
+    code: str = "SEC-A",
+) -> dict:
     resp = await client.post(
         "/api/v1/cohorts",
-        json={"code": code, "name": f"Section {code}", "academic_class_id": class_id},
+        json={
+            "code": code,
+            "name": f"Section {code}",
+            "academic_year_id": academic_year_id,
+            "academic_class_id": class_id,
+        },
         headers=school_auth(user_id, school_id),
     )
     assert resp.status_code == 201, resp.text
@@ -120,7 +132,7 @@ async def test_create_session_auto_creates_records(seeded_world, client):
 
     year = await _create_academic_year(client, u.id, sid)
     cls = await _create_class(client, u.id, sid, year["id"])
-    cohort = await _create_cohort(client, u.id, sid, cls["id"])
+    cohort = await _create_cohort(client, u.id, sid, year["id"], cls["id"])
 
     person = await _create_person(client, u.id, "Alice")
     student = await _create_student(client, u.id, sid, person["id"])
@@ -148,7 +160,7 @@ async def test_submit_session(seeded_world, client):
 
     year = await _create_academic_year(client, u.id, sid)
     cls = await _create_class(client, u.id, sid, year["id"])
-    cohort = await _create_cohort(client, u.id, sid, cls["id"])
+    cohort = await _create_cohort(client, u.id, sid, year["id"], cls["id"])
 
     body, _ = await _create_session(client, u.id, sid, cohort["id"], year["id"])
     session_id = body["id"]
@@ -171,7 +183,7 @@ async def test_update_record_while_draft(seeded_world, client):
 
     year = await _create_academic_year(client, u.id, sid)
     cls = await _create_class(client, u.id, sid, year["id"])
-    cohort = await _create_cohort(client, u.id, sid, cls["id"])
+    cohort = await _create_cohort(client, u.id, sid, year["id"], cls["id"])
 
     person = await _create_person(client, u.id, "Bob")
     student = await _create_student(client, u.id, sid, person["id"])
@@ -202,7 +214,7 @@ async def test_update_record_while_submitted_is_forbidden(seeded_world, client):
 
     year = await _create_academic_year(client, u.id, sid)
     cls = await _create_class(client, u.id, sid, year["id"])
-    cohort = await _create_cohort(client, u.id, sid, cls["id"])
+    cohort = await _create_cohort(client, u.id, sid, year["id"], cls["id"])
 
     person = await _create_person(client, u.id, "Carol")
     student = await _create_student(client, u.id, sid, person["id"])
@@ -240,7 +252,7 @@ async def test_amend_session_then_update_record(seeded_world, client):
 
     year = await _create_academic_year(client, u.id, sid)
     cls = await _create_class(client, u.id, sid, year["id"])
-    cohort = await _create_cohort(client, u.id, sid, cls["id"])
+    cohort = await _create_cohort(client, u.id, sid, year["id"], cls["id"])
 
     person = await _create_person(client, u.id, "Dave")
     student = await _create_student(client, u.id, sid, person["id"])
@@ -287,7 +299,7 @@ async def test_duplicate_session_same_cohort_date(seeded_world, client):
 
     year = await _create_academic_year(client, u.id, sid)
     cls = await _create_class(client, u.id, sid, year["id"])
-    cohort = await _create_cohort(client, u.id, sid, cls["id"])
+    cohort = await _create_cohort(client, u.id, sid, year["id"], cls["id"])
 
     _, status1 = await _create_session(client, u.id, sid, cohort["id"], year["id"])
     assert status1 == 201
@@ -306,7 +318,7 @@ async def test_cross_tenant_isolation(seeded_world, client):
 
     year = await _create_academic_year(client, u_a.id, sid_a)
     cls = await _create_class(client, u_a.id, sid_a, year["id"])
-    cohort = await _create_cohort(client, u_a.id, sid_a, cls["id"])
+    cohort = await _create_cohort(client, u_a.id, sid_a, year["id"], cls["id"])
 
     body, _ = await _create_session(client, u_a.id, sid_a, cohort["id"], year["id"])
     session_id = body["id"]

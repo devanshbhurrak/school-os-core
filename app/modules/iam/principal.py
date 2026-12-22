@@ -21,7 +21,7 @@ from datetime import UTC, date, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import noload, selectinload
 
 from app.core.errors import (
     AccountInactiveError,
@@ -29,6 +29,7 @@ from app.core.errors import (
     TenantContextError,
 )
 from app.core.permissions import DataScope
+from app.db.rls import clear_principal_identity, set_principal_context, set_tenant_context
 from app.modules.iam.enums import MembershipStatus, SchoolStatus, UserStatus
 from app.modules.iam.models import (
     Membership,
@@ -66,10 +67,10 @@ async def resolve_principal(
     if user.is_platform_admin:
         return await _platform_principal(session, user, requested_school_id)
 
+    await set_principal_context(session, user_id=user_id)
     memberships = await _load_active_memberships(session, user_id)
     if not memberships:
-        # Authenticated but attached to nothing: sign-in works, every tenant
-        # route denies. This is an empty state, not an error.
+        await set_tenant_context(session, school_id=None, organization_id=None)
         return Principal(
             user_id=user.id,
             person_id=user.person_id,
@@ -78,12 +79,20 @@ async def resolve_principal(
             school_id=None,
         )
 
-    organization_id = memberships[0].organization_id
-    accessible = await _accessible_school_ids(session, memberships, organization_id)
-    active_school_id = _select_active_school(memberships, accessible, requested_school_id)
+    organization_id, active_school_id, accessible = await _select_tenant_context(
+        session, memberships, requested_school_id
+    )
+    await set_tenant_context(session, school_id=active_school_id, organization_id=organization_id)
+    await clear_principal_identity(session)
 
+    detailed_memberships = await _load_active_memberships(
+        session, user_id, organization_id=organization_id, with_grants=True
+    )
     applicable = [
-        m for m in memberships if m.school_id is None or m.school_id == active_school_id
+        m
+        for m in detailed_memberships
+        if m.organization_id == organization_id
+        and (m.school_id is None or m.school_id == active_school_id)
     ]
     permissions, scopes, role_codes = _collect_grants(applicable)
 
@@ -111,22 +120,30 @@ async def _load_user(session: AsyncSession, user_id: str) -> User:
     return user
 
 
-async def _load_active_memberships(session: AsyncSession, user_id: str) -> list[Membership]:
+async def _load_active_memberships(
+    session: AsyncSession,
+    user_id: str,
+    *,
+    organization_id: str | None = None,
+    with_grants: bool = False,
+) -> list[Membership]:
     today = date.today()
-    stmt = (
-        select(Membership)
-        .where(
-            Membership.user_id == user_id,
-            Membership.status == MembershipStatus.ACTIVE.value,
-        )
-        .options(
+    stmt = select(Membership).where(
+        Membership.user_id == user_id,
+        Membership.status == MembershipStatus.ACTIVE.value,
+    )
+    if organization_id is not None:
+        stmt = stmt.where(Membership.organization_id == organization_id)
+    if with_grants:
+        stmt = stmt.options(
             selectinload(Membership.role_links)
             .selectinload(MembershipRole.role)
             .selectinload(Role.permission_links)
             .selectinload(RolePermission.permission)
-        )
-    )
-    rows = list((await session.scalars(stmt)).all())
+        ).execution_options(populate_existing=True)
+    else:
+        stmt = stmt.options(noload(Membership.role_links))
+    rows = list((await session.scalars(stmt)).unique().all())
     return [m for m in rows if _within_dates(m, today)]
 
 
@@ -143,8 +160,8 @@ async def _accessible_school_ids(
 ) -> set[str]:
     """Explicit school memberships, plus every school in the org when the user
     holds an org-level membership (school_id IS NULL)."""
-    explicit = {m.school_id for m in memberships if m.school_id is not None}
-    has_org_level = any(m.school_id is None for m in memberships)
+    explicit = {m.school_id for m in memberships if m.school_id is not None and m.organization_id == organization_id}
+    has_org_level = any(m.school_id is None and m.organization_id == organization_id for m in memberships)
 
     if has_org_level:
         stmt = (
@@ -159,17 +176,55 @@ async def _accessible_school_ids(
     return explicit
 
 
-def _select_active_school(
+async def _select_tenant_context(
+    session: AsyncSession,
     memberships: list[Membership],
-    accessible: set[str],
     requested: str | None,
-) -> str | None:
-    if requested is not None:
-        if requested not in accessible:
-            raise TenantContextError()
-        return requested
+) -> tuple[str, str | None, set[str]]:
+    org_ids = list(dict.fromkeys(m.organization_id for m in memberships))
+    accessible_by_org: dict[str, set[str]] = {}
+    for org_id in org_ids:
+        org_memberships = [m for m in memberships if m.organization_id == org_id]
+        await set_tenant_context(session, school_id=None, organization_id=org_id)
+        accessible_by_org[org_id] = await _accessible_school_ids(session, org_memberships, org_id)
 
-    default = next((m.school_id for m in memberships if m.is_default and m.school_id), None)
+    if requested is not None:
+        for org_id in org_ids:
+            if requested in accessible_by_org[org_id]:
+                return org_id, requested, accessible_by_org[org_id]
+        raise TenantContextError()
+
+    preferred_org = _preferred_org_id(memberships, org_ids)
+    accessible = accessible_by_org.get(preferred_org, set())
+    active = _default_school_for_org(memberships, preferred_org, accessible)
+    return preferred_org, active, accessible
+
+
+def _preferred_org_id(memberships: list[Membership], org_ids: list[str]) -> str:
+    default_membership = next(
+        (m for m in memberships if m.is_default),
+        None,
+    )
+    if default_membership is not None:
+        return default_membership.organization_id
+    for org_id in org_ids:
+        org_memberships = [m for m in memberships if m.organization_id == org_id]
+        if any(m.school_id is not None for m in org_memberships):
+            return org_id
+    return org_ids[0]
+
+
+def _default_school_for_org(
+    memberships: list[Membership], organization_id: str, accessible: set[str]
+) -> str | None:
+    default = next(
+        (
+            m.school_id
+            for m in memberships
+            if m.is_default and m.organization_id == organization_id and m.school_id
+        ),
+        None,
+    )
     if default is not None and default in accessible:
         return default
     if len(accessible) == 1:
@@ -215,12 +270,19 @@ async def _platform_principal(
 ) -> Principal:
     """Platform staff bypass tenancy but still get a concrete active school when
     they select one, so their actions are audited against it."""
+    await set_principal_context(session, user_id=user.id, is_platform_admin=True)
     organization_id: str | None = None
     if requested_school_id is not None:
         school = await session.get(School, requested_school_id)
         if school is None or school.deleted_at is not None:
             raise TenantContextError()
         organization_id = school.organization_id
+    await set_tenant_context(
+        session,
+        school_id=requested_school_id,
+        organization_id=organization_id,
+        is_platform_admin=True,
+    )
 
     return Principal(
         user_id=user.id,

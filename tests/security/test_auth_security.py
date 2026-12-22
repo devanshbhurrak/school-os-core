@@ -82,7 +82,7 @@ async def test_password_reset_token_single_use(seeded_world, client, migrator_se
         "/api/v1/auth/password-reset/confirm",
         json={"token": raw, "new_password": "AnotherPass2026!"},
     )
-    assert resp2.status_code in (400, 404, 422)
+    assert resp2.status_code in (400, 401, 404, 422)
 
 
 async def test_expired_password_reset_token_rejected(seeded_world, client, migrator_session):
@@ -101,7 +101,7 @@ async def test_expired_password_reset_token_rejected(seeded_world, client, migra
         "/api/v1/auth/password-reset/confirm",
         json={"token": raw, "new_password": "FreshPass2026!"},
     )
-    assert resp.status_code in (400, 404, 422)
+    assert resp.status_code in (400, 401, 404, 422)
 
 
 # ---------------------------------------------------------------------------

@@ -17,36 +17,27 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import structlog  # noqa: E402
 
+from app.core.permission_discovery import load_permission_modules  # noqa: E402
 from app.core.permissions import DataScope, registry  # noqa: E402
-from app.modules import auth as _auth  # noqa: E402, F401
-from app.modules.academic.academic_classes import permissions as _acl_p  # noqa: E402, F401
-from app.modules.academic.academic_terms import permissions as _at_p  # noqa: E402, F401
-from app.modules.academic.academic_years import permissions as _ay_p  # noqa: E402, F401
-from app.modules.academic.class_subjects import permissions as _cs_p  # noqa: E402, F401
-from app.modules.academic.cohorts import permissions as _coh_p  # noqa: E402, F401
-from app.modules.academic.subjects import permissions as _sub_p  # noqa: E402, F401
-from app.modules.announcements import permissions as _announcements_p  # noqa: E402, F401
-from app.modules.attendance import permissions as _attendance_p  # noqa: E402, F401
-from app.modules.bulk_import import permissions as _bulk_import_p  # noqa: E402, F401
-from app.modules.iam.memberships import permissions as _mp  # noqa: E402, F401
-from app.modules.iam.organizations import permissions as _op  # noqa: E402, F401
-from app.modules.iam.roles import permissions as _rp  # noqa: E402, F401
-from app.modules.iam.schools import permissions as _sp  # noqa: E402, F401
-from app.modules.iam.users import permissions as _up  # noqa: E402, F401
-from app.modules.people.addresses import permissions as _ap  # noqa: E402, F401
-from app.modules.people.contacts import permissions as _cp  # noqa: E402, F401
-from app.modules.people.persons import permissions as _pp  # noqa: E402, F401
-from app.modules.platform_.audit import permissions as _audit_p  # noqa: E402, F401
-from app.modules.students.enrollments import permissions as _enrollment_p  # noqa: E402, F401
-from app.modules.students.guardians import permissions as _guardian_p  # noqa: E402, F401
-from app.modules.teachers import permissions as _teachers_p  # noqa: E402, F401
-from app.modules.timetables import permissions as _timetables_p  # noqa: E402, F401
+
+load_permission_modules()
 
 logger = structlog.get_logger(__name__)
 
 
 def all_in_module(module: str) -> list[str]:
     return sorted(p.code for p in registry.all() if p.module == module)
+
+
+def tenant_in_module(module: str) -> list[str]:
+    return sorted(
+        p.code for p in registry.all()
+        if p.module == module and not p.platform_only
+    )
+
+
+def tenant_permissions() -> list[str]:
+    return sorted(p.code for p in registry.all() if not p.platform_only)
 
 
 def all_permissions() -> list[str]:
@@ -68,26 +59,27 @@ ROLE_CATALOG: list[dict] = [
         "description": "Runs the whole organization: schools, users, roles.",
         "scope_level": "ORGANIZATION",
         "data_scope": DataScope.ORGANIZATION.value,
-        "permissions": all_in_module("iam") + all_in_module("people") + all_in_module("academic")
-        + all_in_module("students") + all_in_module("platform") + all_in_module("attendance"),
+        "permissions": tenant_permissions(),
     },
     {
         "code": "SCHOOL_ADMIN",
         "name": "School Administrator",
-        "description": "Operates one school: people and contacts.",
+        "description": "Operates one school: people, classes, and daily operations.",
         "scope_level": "SCHOOL",
         "data_scope": DataScope.SCHOOL.value,
-        "permissions": all_in_module("people")
-        + all_in_module("academic")
-        + all_in_module("students")
-        + all_in_module("teachers")
-        + all_in_module("timetables")
-        + all_in_module("announcements")
-        + all_in_module("attendance")
-        + all_in_module("bulk_import")
-        + [c for c in all_in_module("iam") if c.startswith("iam.membership.")
-           or c.startswith("iam.user.") or c.startswith("iam.school.") or c.startswith("iam.role.")]
-        + all_in_module("platform"),
+        "permissions": sorted(
+            {
+                code
+                for code in tenant_permissions()
+                if not code.startswith("iam.organization.")
+            }
+            - {
+                "iam.user.toggle_platform_admin",
+                "platform.feature_flag.list",
+                "platform.outbox.list",
+                "platform.stats.read",
+            }
+        ),
     },
     {
         "code": "PRINCIPAL",
@@ -95,32 +87,52 @@ ROLE_CATALOG: list[dict] = [
         "description": "Reads all school data, manages people.",
         "scope_level": "SCHOOL",
         "data_scope": DataScope.SCHOOL.value,
-        "permissions": [c for c in all_in_module("people") if c.endswith(".read") or c.endswith(".list")]
-        + [c for c in all_in_module("people") if c.endswith(".create") or c.endswith(".update")],
+        "permissions": sorted(
+            {
+                *[c for c in tenant_permissions() if c.startswith(("people.", "students.", "teachers.", "search."))
+                  and (c.endswith(".read") or c.endswith(".list"))],
+                *[c for c in tenant_in_module("people") if c.endswith(".create") or c.endswith(".update")],
+            }
+        ),
     },
     {
         "code": "TEACHER",
         "name": "Teacher",
-        "description": "Sees assigned students (Phase 1: reads people).",
+        "description": "Sees assigned students and their own profile.",
         "scope_level": "SCHOOL",
         "data_scope": DataScope.ASSIGNED.value,
-        "permissions": [c for c in all_in_module("people") if c.endswith(".read") or c.endswith(".list")],
+        "permissions": sorted(
+            {
+                *[c for c in tenant_in_module("people") if c.endswith(".read") or c.endswith(".list")],
+                "search.global.read",
+            }
+        ),
     },
     {
         "code": "STAFF",
         "name": "Staff",
-        "description": "Non-teaching staff. Read-only people access.",
+        "description": "Non-teaching staff. Read-only school access.",
         "scope_level": "SCHOOL",
         "data_scope": DataScope.SCHOOL.value,
-        "permissions": [c for c in all_in_module("people") if c.endswith(".read") or c.endswith(".list")],
+        "permissions": sorted(
+            {
+                *[c for c in tenant_in_module("people") if c.endswith(".read") or c.endswith(".list")],
+                "search.global.read",
+            }
+        ),
     },
     {
         "code": "PARENT",
         "name": "Parent / Guardian",
-        "description": "Reads only their own children (Phase 1: own person record).",
+        "description": "Reads only their own children.",
         "scope_level": "SCHOOL",
         "data_scope": DataScope.OWN.value,
-        "permissions": [c for c in all_in_module("people") if c.endswith(".read") or c.endswith(".list")],
+        "permissions": sorted(
+            {
+                *[c for c in tenant_in_module("people") if c.endswith(".read") or c.endswith(".list")],
+                "search.global.read",
+            }
+        ),
     },
     {
         "code": "STUDENT",
@@ -128,7 +140,12 @@ ROLE_CATALOG: list[dict] = [
         "description": "Reads only their own record.",
         "scope_level": "SCHOOL",
         "data_scope": DataScope.OWN.value,
-        "permissions": [c for c in all_in_module("people") if c.endswith(".read")],
+        "permissions": sorted(
+            {
+                *[c for c in tenant_in_module("people") if c.endswith(".read")],
+                "search.global.read",
+            }
+        ),
     },
 ]
 

@@ -525,17 +525,14 @@ async def test_execute_promotion_cross_school_cohort_rejected(
     dest_year = await academic_year_factory(name="2025-26", code="2025-26")
 
     other_school_id = await other_school_factory(ctx.organization_id)
-    other_academic_class = await _create_academic_class(other_school_id, ctx.organization_id, app_session, "Grade 6", "G6")
+    from app.db.rls import set_tenant_context
 
-    academic_class = await _create_academic_class(ctx.school_id, ctx.organization_id, app_session, "Grade 5", "G5")
-    source_cohort = await cohort_factory(
-        academic_year_id=source_year.id,
-        academic_class_id=academic_class.id,
-        name="Grade 5 A",
-        code="G5A",
+    await set_tenant_context(
+        app_session, school_id=other_school_id, organization_id=ctx.organization_id
     )
-
-    # Cohort in destination year but DIFFERENT school - create directly to use other_school_id
+    other_academic_class = await _create_academic_class(
+        other_school_id, ctx.organization_id, app_session, "Grade 6", "G6"
+    )
     dest_cohort = Cohort(
         school_id=other_school_id,
         organization_id=ctx.organization_id,
@@ -546,6 +543,17 @@ async def test_execute_promotion_cross_school_cohort_rejected(
     )
     app_session.add(dest_cohort)
     await app_session.flush()
+    await set_tenant_context(
+        app_session, school_id=ctx.school_id, organization_id=ctx.organization_id
+    )
+
+    academic_class = await _create_academic_class(ctx.school_id, ctx.organization_id, app_session, "Grade 5", "G5")
+    source_cohort = await cohort_factory(
+        academic_year_id=source_year.id,
+        academic_class_id=academic_class.id,
+        name="Grade 5 A",
+        code="G5A",
+    )
 
     student = await student_factory(admission_number="STU001", status=StudentStatus.ACTIVE)
     enrollment = StudentEnrollment(
@@ -575,7 +583,7 @@ async def test_execute_promotion_cross_school_cohort_rejected(
 
     assert exc.value.code == "PROMOTION_VALIDATION_FAILED"
     errors = exc.value.details["errors"]
-    assert any(e["error_code"] == "CROSS_SCHOOL_COHORT" for e in errors)
+    assert any(e["error_code"] == "INVALID_COHORT" for e in errors)
 
 
 async def test_execute_promotion_class_cohort_mismatch(

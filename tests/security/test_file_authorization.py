@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from app.core.security import create_access_token
+from app.db.types import gen_ulid
 
 
 def auth(user_id: str) -> dict[str, str]:
@@ -21,10 +22,10 @@ def school_auth(user_id: str, school_id: str) -> dict[str, str]:
     }
 
 
-def _upload_payload(entity_id: str = "entity-001") -> dict:
+def _upload_payload(entity_id: str | None = None) -> dict:
     return {
-        "entity_type": "student",
-        "entity_id": entity_id,
+        "entity_type": "STUDENT",
+        "entity_id": entity_id or gen_ulid(),
         "document_type": "REPORT_CARD",
         "original_filename": "report.pdf",
         "mime_type": "application/pdf",
@@ -71,7 +72,7 @@ async def test_cross_school_document_list_isolated(seeded_world, client):
     """School B's document list never contains school A's documents."""
     create = await client.post(
         "/api/v1/documents/upload-url",
-        json=_upload_payload(entity_id="entity-iso-1"),
+        json=_upload_payload(),
         headers=school_auth(seeded_world.school_admin_a1.id, seeded_world.school_a1_id),
     )
     assert create.status_code == 201, create.text

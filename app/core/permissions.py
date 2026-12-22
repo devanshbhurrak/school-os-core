@@ -57,6 +57,7 @@ class Permission:
     resource: str
     action: str
     description: str
+    platform_only: bool = False
 
 
 class PermissionRegistry:
@@ -69,6 +70,8 @@ class PermissionRegistry:
         resource: str,
         action: str | Action,
         description: str,
+        *,
+        platform_only: bool = False,
     ) -> Permission:
         action_value = action.value if isinstance(action, Action) else action
         code = f"{module}.{resource}.{action_value}"
@@ -82,6 +85,7 @@ class PermissionRegistry:
             resource=resource,
             action=action_value,
             description=description,
+            platform_only=platform_only,
         )
         self._registry[code] = permission
         return permission

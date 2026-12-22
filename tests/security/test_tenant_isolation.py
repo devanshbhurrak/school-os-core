@@ -79,11 +79,21 @@ async def _create_class(
 
 
 async def _create_cohort(
-    client, user_id: str, school_id: str, class_id: str, code: str = "SEC-A"
+    client,
+    user_id: str,
+    school_id: str,
+    class_id: str,
+    year_id: str,
+    code: str = "SEC-A",
 ) -> dict:
     resp = await client.post(
         "/api/v1/cohorts",
-        json={"code": code, "name": f"Section {code}", "academic_class_id": class_id},
+        json={
+            "code": code,
+            "name": f"Section {code}",
+            "academic_year_id": year_id,
+            "academic_class_id": class_id,
+        },
         headers=school_auth(user_id, school_id),
     )
     assert resp.status_code == 201, resp.text
@@ -133,7 +143,7 @@ async def test_attendance_session_not_visible_cross_school(seeded_world, client)
 
     year = await _create_academic_year(client, u.id, sid)
     cls = await _create_class(client, u.id, sid, year["id"])
-    cohort = await _create_cohort(client, u.id, sid, cls["id"])
+    cohort = await _create_cohort(client, u.id, sid, cls["id"], year["id"])
     session = await _create_attendance_session(client, u.id, sid, cohort["id"], year["id"])
 
     resp = await client.get(

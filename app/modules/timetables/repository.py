@@ -82,7 +82,7 @@ async def find_conflicts(
         key = (slot.teacher_id, slot.day_of_week, slot.period_definition_id)
         teacher_map.setdefault(key, []).append(slot)
 
-    for key, group in teacher_map.items():
+    for group in teacher_map.values():
         if len(group) > 1:
             slot = group[0]
             teacher = slot.teacher
@@ -112,7 +112,7 @@ async def find_conflicts(
         key = (slot.cohort_id, slot.day_of_week, slot.period_definition_id)
         cohort_map.setdefault(key, []).append(slot)
 
-    for key, group in cohort_map.items():
+    for group in cohort_map.values():
         if len(group) > 1:
             slot = group[0]
             cohort = getattr(slot, "cohort", None)
@@ -283,14 +283,12 @@ async def check_teacher_conflict(
         # Overlap: existing.effective_from <= new.effective_to (or new has no end)
         # AND (existing.effective_to IS NULL OR existing.effective_to >= new.effective_from)
         or_(
-            effective_to is None,
-            TimetableSlot.effective_from <= effective_to,
-        ),
-        or_(
             TimetableSlot.effective_to.is_(None),
             TimetableSlot.effective_to >= effective_from,
         ),
     )
+    if effective_to is not None:
+        stmt = stmt.where(TimetableSlot.effective_from <= effective_to)
     if exclude_id:
         stmt = stmt.where(TimetableSlot.id != exclude_id)
     result = (await session.scalars(stmt)).first()
@@ -314,14 +312,12 @@ async def check_cohort_conflict(
         TimetableSlot.day_of_week == day_of_week,
         TimetableSlot.status == TimetableSlotStatus.ACTIVE,
         or_(
-            effective_to is None,
-            TimetableSlot.effective_from <= effective_to,
-        ),
-        or_(
             TimetableSlot.effective_to.is_(None),
             TimetableSlot.effective_to >= effective_from,
         ),
     )
+    if effective_to is not None:
+        stmt = stmt.where(TimetableSlot.effective_from <= effective_to)
     if exclude_id:
         stmt = stmt.where(TimetableSlot.id != exclude_id)
     result = (await session.scalars(stmt)).first()

@@ -33,6 +33,9 @@ async def create(session: AsyncSession, ctx: RequestContext, data: AcademicYearC
             details={"code": data.code},
         )
 
+    if data.is_current:
+        await repository.unset_current(session, ctx.school_id)
+
     instance = AcademicYear(
         school_id=ctx.school_id,
         organization_id=ctx.organization_id,
@@ -41,9 +44,6 @@ async def create(session: AsyncSession, ctx: RequestContext, data: AcademicYearC
     )
     session.add(instance)
     await session.flush()
-
-    if instance.is_current:
-        await repository.unset_current(session, ctx.school_id, exclude_id=instance.id)
 
     await audit(
         session, ctx,
@@ -67,13 +67,12 @@ async def update(
 
     before = _year_snapshot(year)
     payload = data.model_dump(exclude={"version"}, exclude_none=True)
+    if payload.get("is_current"):
+        await repository.unset_current(session, ctx.school_id, exclude_id=year.id)
     for field, value in payload.items():
         setattr(year, field, value)
     year.updated_by_id = ctx.user_id
     await session.flush()
-
-    if payload.get("is_current"):
-        await repository.unset_current(session, ctx.school_id, exclude_id=year.id)
 
     await audit(
         session, ctx,

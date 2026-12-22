@@ -137,7 +137,7 @@ async def test_download_template(seeded_world, client):
     )
     assert resp.status_code == 200
     assert "text/csv" in resp.headers.get("content-type", "")
-    lines = [l for l in resp.text.strip().splitlines() if l]
+    lines = [line for line in resp.text.strip().splitlines() if line]
     # Only the header line, no data rows
     assert len(lines) == 1
     assert "first_name" in lines[0]

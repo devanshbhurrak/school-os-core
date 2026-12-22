@@ -60,7 +60,7 @@ async def test_create_student_duplicate_admission_number(seeded_world, client):
 
     resp2 = await _create_student(client, seeded_world.school_admin_a1.id, seeded_world.school_a1_id, person2["id"], "ADM-DUP")
     assert resp2.status_code == 409
-    assert resp2.json()["code"] == "ADMISSION_NUMBER_TAKEN"
+    assert resp2.json()["error"]["code"] == "ADMISSION_NUMBER_TAKEN"
 
 
 async def test_create_student_duplicate_person(seeded_world, client):
@@ -71,7 +71,7 @@ async def test_create_student_duplicate_person(seeded_world, client):
 
     resp2 = await _create_student(client, seeded_world.school_admin_a1.id, seeded_world.school_a1_id, person["id"], "ADM-002")
     assert resp2.status_code == 409
-    assert resp2.json()["code"] == "PERSON_ALREADY_ENROLLED"
+    assert resp2.json()["error"]["code"] == "PERSON_ALREADY_ENROLLED"
 
 
 async def test_get_student(seeded_world, client):
