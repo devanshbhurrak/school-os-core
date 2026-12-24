@@ -20,7 +20,7 @@ class SchoolBase(BaseModel):
 
 
 class SchoolCreate(SchoolBase):
-    pass
+    organization_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class SchoolUpdate(BaseModel):

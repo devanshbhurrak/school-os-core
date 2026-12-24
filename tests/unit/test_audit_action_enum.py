@@ -1,4 +1,4 @@
-"""Audit action enum must match the migration 0029 CHECK constraint."""
+"""Audit action enum must match the latest migration CHECK constraint."""
 from __future__ import annotations
 
 import ast
@@ -12,7 +12,7 @@ def _migration_actions() -> tuple[str, ...]:
         Path(__file__).resolve().parents[2]
         / "alembic"
         / "versions"
-        / "0029_fix_audit_action_constraint.py"
+        / "0032_academic_year_lifecycle.py"
     )
     tree = ast.parse(path.read_text(encoding="utf-8"))
     for node in tree.body:
@@ -20,7 +20,7 @@ def _migration_actions() -> tuple[str, ...]:
             isinstance(target, ast.Name) and target.id == "ACTIONS" for target in node.targets
         ):
             return ast.literal_eval(node.value)
-    raise AssertionError("ACTIONS not found in migration 0029")
+    raise AssertionError("ACTIONS not found in migration 0032")
 
 
 def test_audit_action_enum_matches_migration_constraint() -> None:

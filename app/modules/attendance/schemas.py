@@ -17,7 +17,6 @@ class AttendanceSessionCreate(BaseModel):
 
 class AttendanceSessionUpdate(BaseModel):
     notes: str | None = None
-    status: AttendanceSessionStatus | None = None
     version: int = Field(ge=1)
 
 

@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.context import RequestContext
 from app.core.errors import ConflictError, InvalidRequestError, NotFoundError, StaleResourceError
+from app.db.rls import set_tenant_context
 from app.modules.iam.models import School
 from app.modules.iam.schools import repository
 from app.modules.iam.schools.schemas import SchoolCreate, SchoolUpdate
@@ -23,10 +24,32 @@ async def create(
     ctx: RequestContext,
     data: SchoolCreate,
 ) -> School:
-    if ctx.organization_id is None:
+    organization_id = ctx.organization_id
+    if ctx.is_platform_admin:
+        if ctx.organization_id and data.organization_id and ctx.organization_id != data.organization_id:
+            raise InvalidRequestError(
+                "The supplied organization does not match the active platform target."
+            )
+        organization_id = ctx.organization_id or data.organization_id
+        if organization_id is None:
+            raise InvalidRequestError(
+                "organization_id is required when creating a school without an organization context."
+            )
+        await set_tenant_context(
+            session,
+            school_id=None,
+            organization_id=organization_id,
+            platform_catalog=True,
+        )
+        ctx.organization_id = organization_id
+        ctx.school_id = None
+    elif data.organization_id is not None and data.organization_id != ctx.organization_id:
+        raise InvalidRequestError("organization_id does not match the active organization context.")
+
+    if organization_id is None:
         raise InvalidRequestError("No organization context is set for this request.")
 
-    if await repository.get_by_code(session, ctx.organization_id, data.code):
+    if await repository.get_by_code(session, organization_id, data.code):
         raise ConflictError(
             f"A school with code {data.code!r} already exists.",
             code="SCHOOL_CODE_TAKEN",
@@ -34,7 +57,7 @@ async def create(
         )
 
     instance = School(
-        organization_id=ctx.organization_id,
+        organization_id=organization_id,
         created_by_id=ctx.user_id,
         code=data.code,
         name=data.name,

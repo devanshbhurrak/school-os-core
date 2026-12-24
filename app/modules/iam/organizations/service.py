@@ -7,6 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.context import RequestContext
 from app.core.errors import ConflictError, NotFoundError, StaleResourceError
+from app.db.rls import set_tenant_context
+from app.db.types import gen_ulid
 from app.modules.iam.models import Organization
 from app.modules.iam.organizations import repository
 from app.modules.iam.organizations.schemas import (
@@ -34,6 +36,7 @@ async def create(
         )
 
     instance = Organization(
+        id=gen_ulid(),
         code=data.code,
         name=data.name,
         legal_name=data.legal_name,
@@ -43,6 +46,13 @@ async def create(
         contact_phone=data.contact_phone,
         created_by_id=ctx.user_id,
     )
+    if ctx.is_platform_admin:
+        await set_tenant_context(
+            session,
+            school_id=None,
+            organization_id=instance.id,
+            platform_catalog=True,
+        )
     session.add(instance)
     await session.flush()
 

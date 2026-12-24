@@ -11,6 +11,7 @@ from app.modules.iam.enums import MembershipStatus
 
 class MembershipCreate(BaseModel):
     user_id: str = Field(min_length=1)
+    organization_id: str | None = Field(default=None, min_length=1, max_length=64)
     school_id: str | None = None
     start_date: date | None = None
     end_date: date | None = None

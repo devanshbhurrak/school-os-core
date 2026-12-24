@@ -8,6 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.context import RequestContext
 from app.core.errors import ConflictError, InvalidRequestError, NotFoundError, StaleResourceError
+from app.modules.academic.academic_years.guards import (
+    ensure_year_accepts_new_records,
+    ensure_year_allows_changes,
+)
 from app.modules.academic.models import AcademicYear, Cohort
 from app.modules.people.models import Person
 from app.modules.platform_.audit.service import audit, snapshot
@@ -212,6 +216,7 @@ async def create_assignment(
     year = (await session.scalars(year_stmt)).first()
     if year is None:
         raise NotFoundError("The academic year was not found.", code="ACADEMIC_YEAR_NOT_FOUND")
+    await ensure_year_accepts_new_records(session, ctx.school_id, year.id)
 
     # Check for assignment conflicts
     has_conflict = await repository.check_assignment_conflict(
@@ -266,6 +271,7 @@ async def update_assignment(
     assignment: TeacherAssignment,
     data: AssignmentUpdate,
 ) -> TeacherAssignment:
+    await ensure_year_allows_changes(session, ctx.school_id, assignment.academic_year_id)
     if assignment.version != data.version:
         raise StaleResourceError()
 
@@ -295,6 +301,7 @@ async def end_assignment(
     version: int,
 ) -> TeacherAssignment:
     """Soft-delete assignment by setting status=ENDED and end_date=today."""
+    await ensure_year_allows_changes(session, ctx.school_id, assignment.academic_year_id)
     if assignment.version != version:
         raise StaleResourceError()
 

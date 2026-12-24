@@ -7,6 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.context import RequestContext
 from app.core.errors import ConflictError, InvalidRequestError, NotFoundError, StaleResourceError
+from app.modules.academic.academic_years.guards import (
+    ensure_year_accepts_new_records,
+    ensure_year_allows_changes,
+)
 from app.modules.platform_.audit.service import audit, snapshot
 from app.modules.timetables import repository
 from app.modules.timetables.enums import TimetableSlotStatus, TimetableStatus
@@ -59,6 +63,8 @@ async def create_timetable(
     if ctx.school_id is None:
         raise InvalidRequestError("No school context is set for this request.")
 
+    await ensure_year_accepts_new_records(session, ctx.school_id, data.academic_year_id)
+
     instance = Timetable(
         school_id=ctx.school_id,
         organization_id=ctx.organization_id,
@@ -89,6 +95,7 @@ async def update_timetable(
     tt = await repository.get_timetable(session, timetable_id, ctx.school_id)
     if tt is None:
         raise NotFoundError("The timetable was not found.", code="TIMETABLE_NOT_FOUND")
+    await ensure_year_allows_changes(session, ctx.school_id, tt.academic_year_id)
 
     if tt.status != TimetableStatus.DRAFT:
         raise InvalidRequestError(
@@ -127,6 +134,7 @@ async def publish_timetable(
     tt = await repository.get_timetable(session, timetable_id, ctx.school_id)
     if tt is None:
         raise NotFoundError("The timetable was not found.", code="TIMETABLE_NOT_FOUND")
+    await ensure_year_allows_changes(session, ctx.school_id, tt.academic_year_id)
 
     if tt.status != TimetableStatus.DRAFT:
         raise InvalidRequestError(
@@ -137,8 +145,8 @@ async def publish_timetable(
     if tt.version != version:
         raise StaleResourceError()
 
-    # Run conflict detection
-    raw_conflicts = await repository.find_conflicts(session, timetable_id, ctx.school_id)
+    # Run conflict detection across all active slots for this school+year
+    raw_conflicts = await repository.find_conflicts(session, ctx.school_id, tt.academic_year_id)
     if raw_conflicts:
         conflicts = [ConflictItem(**c) for c in raw_conflicts]
         return PublishResult(success=False, conflicts=conflicts)
@@ -191,6 +199,7 @@ async def archive_timetable(
     tt = await repository.get_timetable(session, timetable_id, ctx.school_id)
     if tt is None:
         raise NotFoundError("The timetable was not found.", code="TIMETABLE_NOT_FOUND")
+    await ensure_year_allows_changes(session, ctx.school_id, tt.academic_year_id)
 
     if tt.status == TimetableStatus.ARCHIVED:
         raise InvalidRequestError(
@@ -241,6 +250,8 @@ async def create_period(
     if ctx.school_id is None:
         raise InvalidRequestError("No school context is set for this request.")
 
+    await ensure_year_accepts_new_records(session, ctx.school_id, data.academic_year_id)
+
     existing = await repository.get_period_by_name(
         session, ctx.school_id, data.academic_year_id, data.name
     )
@@ -277,6 +288,7 @@ async def update_period(
     period: PeriodDefinition,
     data: PeriodDefinitionUpdate,
 ) -> PeriodDefinition:
+    await ensure_year_allows_changes(session, ctx.school_id, period.academic_year_id)
     before = _period_snapshot(period)
     payload = data.model_dump(exclude_none=True)
     for field, value in payload.items():
@@ -299,6 +311,8 @@ async def update_period(
 async def delete_period(
     session: AsyncSession, ctx: RequestContext, period: PeriodDefinition
 ) -> None:
+    if ctx.school_id is not None:
+        await ensure_year_allows_changes(session, ctx.school_id, period.academic_year_id)
     if not await repository.slot_has_no_references(session, period.id):
         raise ConflictError(
             "Cannot delete a period definition that has timetable slots referencing it.",
@@ -384,6 +398,7 @@ async def create_slot(
     period = await repository.get_period_by_id(session, ctx.school_id, data.period_definition_id)
     if period is None:
         raise NotFoundError("The period definition was not found.", code="PERIOD_NOT_FOUND")
+    await ensure_year_accepts_new_records(session, ctx.school_id, period.academic_year_id)
 
     # Cross-school validation
     if data.teacher_id:
@@ -431,6 +446,7 @@ async def update_slot(
     slot: TimetableSlot,
     data: TimetableSlotUpdate,
 ) -> TimetableSlot:
+    await ensure_year_allows_changes(session, ctx.school_id, slot.academic_year_id)
     if slot.version != data.version:
         raise StaleResourceError()
 
@@ -487,6 +503,7 @@ async def delete_slot(
     session: AsyncSession, ctx: RequestContext, slot: TimetableSlot
 ) -> TimetableSlot:
     """Soft-cancel: set status=CANCELLED and effective_to=today."""
+    await ensure_year_allows_changes(session, ctx.school_id, slot.academic_year_id)
     before = _slot_snapshot(slot)
     slot.status = TimetableSlotStatus.CANCELLED
     slot.effective_to = datetime.now(UTC).date()

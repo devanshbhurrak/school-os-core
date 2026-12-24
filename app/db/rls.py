@@ -12,6 +12,7 @@ How it works
     app.current_school_id       = '<ulid>' or ''
     app.current_organization_id = '<ulid>' or ''
     app.current_user_id         = '<ulid>' or '' (principal bootstrap only)
+    app.current_platform_catalog = 'true' or 'false' (read-only platform metadata)
 
 `SET LOCAL` / `set_config` with `is_local=true` is transaction-scoped, so a
 pooled connection cannot leak one request's tenant context into the next.
@@ -23,6 +24,12 @@ Every tenant-scoped table gets an `AS PERMISSIVE` policy bound `TO app_user`.
 Fail-closed rule: an empty tenant GUC never matches tenant rows. Membership
 bootstrap is granted by a separate narrow self-membership policy keyed to
 `app.current_user_id` so principal resolution cannot expose other users' data.
+
+Platform administrators get no unrestricted tenant bypass. Their catalog
+access is a separate read-only SELECT policy for organization/school/role/
+membership metadata keyed to `app.current_platform_catalog`; all student,
+staff, finance and other tenant rows still require an explicit organization or
+school context.
 """
 from __future__ import annotations
 
@@ -32,10 +39,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 GUC_SCHOOL_ID = "app.current_school_id"
 GUC_ORG_ID = "app.current_organization_id"
 GUC_USER_ID = "app.current_user_id"
+GUC_PLATFORM_CATALOG = "app.current_platform_catalog"
+# Backward-compatible alias retained for historical migrations (0028).
 GUC_IS_PLATFORM_ADMIN = "app.current_is_platform_admin"
 
 POLICY_SUFFIX = "tenant_isolation"
+PLATFORM_CATALOG_POLICY_SUFFIX = "platform_catalog_read"
 MEMBERSHIP_SELF_POLICY = "membership_self_discovery"
+PLATFORM_CATALOG_TABLES: tuple[str, ...] = (
+    "organizations",
+    "schools",
+    "roles",
+    "memberships",
+)
 
 
 async def set_tenant_context(
@@ -43,7 +59,7 @@ async def set_tenant_context(
     *,
     school_id: str | None = None,
     organization_id: str | None = None,
-    is_platform_admin: bool = False,
+    platform_catalog: bool = False,
 ) -> None:
     """Bind the tenant RLS context for the current transaction."""
     await session.execute(
@@ -56,13 +72,11 @@ async def set_tenant_context(
     )
     await session.execute(
         text("SELECT set_config(:guc, :value, true)"),
-        {"guc": GUC_IS_PLATFORM_ADMIN, "value": "true" if is_platform_admin else "false"},
+        {"guc": GUC_PLATFORM_CATALOG, "value": "true" if platform_catalog else "false"},
     )
 
 
-async def set_principal_context(
-    session: AsyncSession, *, user_id: str | None, is_platform_admin: bool = False
-) -> None:
+async def set_principal_context(session: AsyncSession, *, user_id: str | None) -> None:
     """Bind the authenticated principal identity for membership self-discovery."""
     await session.execute(
         text("SELECT set_config(:guc, :value, true)"),
@@ -71,6 +85,10 @@ async def set_principal_context(
     await session.execute(
         text("SELECT set_config(:guc, :value, true)"),
         {"guc": GUC_SCHOOL_ID, "value": ""},
+    )
+    await session.execute(
+        text("SELECT set_config(:guc, :value, true)"),
+        {"guc": GUC_PLATFORM_CATALOG, "value": "false"},
     )
 
 
@@ -94,8 +112,8 @@ def _user_ctx() -> str:
     return f"coalesce(current_setting('{GUC_USER_ID}', true), '')"
 
 
-def _is_platform_admin_ctx() -> str:
-    return f"coalesce(current_setting('{GUC_IS_PLATFORM_ADMIN}', true), '') = 'true'"
+def _platform_catalog_ctx() -> str:
+    return f"coalesce(current_setting('{GUC_PLATFORM_CATALOG}', true), '') = 'true'"
 
 
 def _policy_statements(table: str, predicate: str) -> list[str]:
@@ -109,12 +127,21 @@ def _policy_statements(table: str, predicate: str) -> list[str]:
     ]
 
 
+def platform_catalog_policy_sql(table: str) -> list[str]:
+    """Read-only platform metadata visibility; never grants writes."""
+    policy = f"{table}_{PLATFORM_CATALOG_POLICY_SUFFIX}"
+    return [
+        f"DROP POLICY IF EXISTS {policy} ON {table};",
+        f"CREATE POLICY {policy} ON {table} AS PERMISSIVE FOR SELECT TO app_user "
+        f"USING ({_platform_catalog_ctx()});",
+    ]
+
+
 def school_scoped_policy_sql(table: str, *, fail_closed: bool = False) -> list[str]:
     """For tables carrying a `school_id` column."""
     ctx = _school_ctx()
-    admin = _is_platform_admin_ctx()
     if fail_closed:
-        predicate = f"(({ctx} <> '' AND school_id::text = {ctx}) OR ({admin}))"
+        predicate = f"({ctx} <> '' AND school_id::text = {ctx})"
     else:
         predicate = f"(school_id::text = {ctx} OR {ctx} = '')"
     return _policy_statements(table, predicate)
@@ -123,15 +150,11 @@ def school_scoped_policy_sql(table: str, *, fail_closed: bool = False) -> list[s
 def org_scoped_policy_sql(table: str, *, allow_null_org: bool = False, fail_closed: bool = False) -> list[str]:
     """For tables carrying an `organization_id` column."""
     ctx = _org_ctx()
-    admin = _is_platform_admin_ctx()
     if fail_closed:
         if allow_null_org:
-            predicate = (
-                f"(({ctx} <> '' AND (organization_id IS NULL OR organization_id::text = {ctx})) "
-                f"OR ({admin}))"
-            )
+            predicate = f"({ctx} <> '' AND (organization_id IS NULL OR organization_id::text = {ctx}))"
         else:
-            predicate = f"(({ctx} <> '' AND organization_id::text = {ctx}) OR ({admin}))"
+            predicate = f"({ctx} <> '' AND organization_id::text = {ctx})"
     else:
         if allow_null_org:
             predicate = f"(organization_id IS NULL OR organization_id::text = {ctx} OR {ctx} = '')"
@@ -143,9 +166,8 @@ def org_scoped_policy_sql(table: str, *, allow_null_org: bool = False, fail_clos
 def self_org_policy_sql(table: str, *, fail_closed: bool = False) -> list[str]:
     """For the `organizations` root: the row's own id IS the tenant key."""
     ctx = _org_ctx()
-    admin = _is_platform_admin_ctx()
     if fail_closed:
-        predicate = f"(({ctx} <> '' AND id::text = {ctx}) OR ({admin}))"
+        predicate = f"({ctx} <> '' AND id::text = {ctx})"
     else:
         predicate = f"(id::text = {ctx} OR {ctx} = '')"
     return _policy_statements(table, predicate)

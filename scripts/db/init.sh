@@ -8,8 +8,8 @@
 set -euo pipefail
 
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-'EOSQL'
-    CREATE ROLE school_os_app LOGIN INHERIT PASSWORD 'school_os_app_dev';
-    CREATE ROLE school_os_migrator LOGIN INHERIT BYPASSRLS CREATEROLE PASSWORD 'school_os_migrator_dev';
+    CREATE ROLE school_os_app LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD 'school_os_app_dev';
+    CREATE ROLE school_os_migrator LOGIN INHERIT NOSUPERUSER NOCREATEDB CREATEROLE BYPASSRLS PASSWORD 'school_os_migrator_dev';
     CREATE DATABASE school_os_test OWNER postgres;
 EOSQL
 
@@ -35,6 +35,6 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-'
             CREATE ROLE app_migrator NOLOGIN BYPASSRLS;
         END IF;
     END $$;
-    GRANT app_user TO school_os_app WITH ADMIN OPTION;
-    GRANT app_migrator TO school_os_migrator WITH ADMIN OPTION;
+    GRANT app_user TO school_os_app;
+    GRANT app_migrator TO school_os_migrator;
 EOSQL

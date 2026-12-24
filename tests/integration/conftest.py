@@ -226,8 +226,9 @@ async def _ensure_database() -> None:
     test_admin = admin.set(database=_TEST_DB)
     conn = await asyncpg.connect(dsn=test_admin.render_as_string(hide_password=False))
     try:
-        # Run the same init logic as scripts/db/init.sh for the test database
-        # WITH ADMIN OPTION like the init script - migration will then be a no-op
+        # Run the same least-privilege role setup as scripts/db/init.sh for the
+        # test database. Neither login role receives ADMIN OPTION on its group
+        # membership, and the application role has no DDL privileges.
         await conn.execute("""
             DO $$
             BEGIN
@@ -239,10 +240,55 @@ async def _ensure_database() -> None:
                 END IF;
             END $$;
         """)
-        await conn.execute("GRANT app_user TO school_os_app WITH ADMIN OPTION")
-        await conn.execute("GRANT app_migrator TO school_os_migrator WITH ADMIN OPTION")
-        await conn.execute("GRANT CREATE, USAGE ON SCHEMA public TO school_os_migrator")
+        await conn.execute(
+            "ALTER ROLE school_os_app LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS"
+        )
+        await conn.execute(
+            "ALTER ROLE school_os_migrator LOGIN INHERIT NOSUPERUSER NOCREATEDB CREATEROLE BYPASSRLS"
+        )
+        await conn.execute(
+            "ALTER ROLE app_user NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS"
+        )
+        await conn.execute(
+            "ALTER ROLE app_migrator NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE BYPASSRLS"
+        )
+        await conn.execute("GRANT app_user TO school_os_app")
+        await conn.execute("GRANT app_migrator TO school_os_migrator")
+        await conn.execute(
+            """
+            DO $$
+            BEGIN
+                IF EXISTS (
+                    SELECT 1
+                    FROM pg_auth_members m
+                    JOIN pg_roles r ON r.oid = m.roleid
+                    JOIN pg_roles mem ON mem.oid = m.member
+                    WHERE r.rolname = 'app_user'
+                      AND mem.rolname = 'school_os_app'
+                      AND m.admin_option
+                ) THEN
+                    REVOKE ADMIN OPTION FOR app_user FROM school_os_app;
+                END IF;
+                IF EXISTS (
+                    SELECT 1
+                    FROM pg_auth_members m
+                    JOIN pg_roles r ON r.oid = m.roleid
+                    JOIN pg_roles mem ON mem.oid = m.member
+                    WHERE r.rolname = 'app_migrator'
+                      AND mem.rolname = 'school_os_migrator'
+                      AND m.admin_option
+                ) THEN
+                    REVOKE ADMIN OPTION FOR app_migrator FROM school_os_migrator;
+                END IF;
+            END $$;
+            """
+        )
+        await conn.execute(
+            f'REVOKE CREATE ON DATABASE "{_TEST_DB}" FROM school_os_app'
+        )
+        await conn.execute("REVOKE CREATE ON SCHEMA public FROM school_os_app")
         await conn.execute("GRANT USAGE ON SCHEMA public TO school_os_app")
+        await conn.execute("GRANT CREATE, USAGE ON SCHEMA public TO school_os_migrator")
     finally:
         await conn.close()
 
@@ -547,8 +593,7 @@ def academic_year_factory(app_session: AsyncSession, ctx: TestContext) -> Callab
     async def _factory(
         name: str,
         code: str,
-        is_current: bool = False,
-        status: str = "ACTIVE",
+        status: str = "PLANNED",
         start_date: date | None = None,
         end_date: date | None = None,
     ) -> AcademicYear:
@@ -557,7 +602,7 @@ def academic_year_factory(app_session: AsyncSession, ctx: TestContext) -> Callab
             organization_id=ctx.organization_id,
             name=name,
             code=code,
-            is_current=is_current,
+            is_current=(status == "ACTIVE"),
             status=status,
             start_date=start_date or date(2024, 6, 1),
             end_date=end_date or date(2025, 5, 31),

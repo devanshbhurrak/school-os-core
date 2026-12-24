@@ -7,6 +7,10 @@ from sqlalchemy.orm import selectinload
 
 from app.core.context import RequestContext
 from app.core.errors import ConflictError, InvalidRequestError, NotFoundError, StaleResourceError
+from app.modules.academic.academic_years.guards import (
+    ensure_year_accepts_new_records,
+    ensure_year_allows_changes,
+)
 from app.modules.academic.models import AcademicYear, Cohort
 from app.modules.platform_.audit.service import audit, snapshot
 from app.modules.platform_.enums import AuditAction
@@ -69,6 +73,12 @@ async def create(
         raise NotFoundError(
             "The specified academic year does not exist in this school.",
             code="ACADEMIC_YEAR_NOT_FOUND",
+        )
+    await ensure_year_accepts_new_records(session, ctx.school_id, academic_year.id)
+    if cohort.academic_year_id != data.academic_year_id:
+        raise InvalidRequestError(
+            "The cohort does not belong to the specified academic year.",
+            code="COHORT_YEAR_MISMATCH",
         )
 
     # Check no ACTIVE enrollment exists for this student + year
@@ -152,11 +162,37 @@ async def update(
     if enrollment is None:
         raise NotFoundError("The enrollment was not found.", code="ENROLLMENT_NOT_FOUND")
 
+    year = await ensure_year_allows_changes(
+        session, ctx.school_id, enrollment.academic_year_id
+    )
+
     if enrollment.version != data.version:
         raise StaleResourceError()
 
-    before = _enrollment_snapshot(enrollment)
     payload = data.model_dump(exclude={"version"}, exclude_unset=True)
+    new_status = payload.get("status", enrollment.status)
+    new_status_value = getattr(new_status, "value", new_status)
+    new_end_date = payload.get("end_date", enrollment.end_date)
+    if new_end_date is not None and new_end_date < enrollment.start_date:
+        raise InvalidRequestError(
+            "Enrollment end date must be on or after the start date.",
+            code="ENROLLMENT_INVALID_DATES",
+        )
+    if year is not None and year.status == "CLOSING":
+        if "roll_number" in payload and payload["roll_number"] != enrollment.roll_number:
+            raise ConflictError(
+                "Only status and end-date resolution changes are allowed while the academic year is closing.",
+                code="ACADEMIC_YEAR_CLOSING",
+                details={"academic_year_id": year.id},
+            )
+        if new_status_value == EnrollmentStatus.ACTIVE.value and enrollment.status != EnrollmentStatus.ACTIVE.value:
+            raise ConflictError(
+                "Reactivating an enrollment is not allowed while the academic year is closing.",
+                code="ACADEMIC_YEAR_CLOSING",
+                details={"academic_year_id": year.id},
+            )
+
+    before = _enrollment_snapshot(enrollment)
     for field, value in payload.items():
         setattr(enrollment, field, value)
     enrollment.updated_by_id = ctx.user_id
@@ -203,6 +239,28 @@ async def transfer(
     )
     if new_cohort is None:
         raise NotFoundError("The specified cohort does not exist in this school.", code="COHORT_NOT_FOUND")
+
+    year = await ensure_year_allows_changes(session, ctx.school_id, old.academic_year_id)
+    if new_cohort.academic_year_id != old.academic_year_id:
+        raise InvalidRequestError(
+            "The new cohort does not belong to this enrollment's academic year.",
+            code="COHORT_YEAR_MISMATCH",
+        )
+    if new_cohort.academic_class_id != data.new_academic_class_id:
+        raise InvalidRequestError(
+            "The new academic class does not match the new cohort.",
+            code="ENROLLMENT_CLASS_MISMATCH",
+        )
+    if data.effective_date < old.start_date:
+        raise InvalidRequestError(
+            "Transfer effective date must be on or after the enrollment start date.",
+            code="ENROLLMENT_INVALID_DATES",
+        )
+    if year is not None and not (year.start_date <= data.effective_date <= year.end_date):
+        raise InvalidRequestError(
+            "Transfer effective date must fall within the academic year.",
+            code="ENROLLMENT_INVALID_DATES",
+        )
 
     before = _enrollment_snapshot(old)
 
@@ -266,6 +324,8 @@ async def delete(
     enrollment = await repository.get_by_id(session, enrollment_id, ctx.school_id)
     if enrollment is None:
         raise NotFoundError("The enrollment was not found.", code="ENROLLMENT_NOT_FOUND")
+
+    await ensure_year_allows_changes(session, ctx.school_id, enrollment.academic_year_id)
 
     if enrollment.version != version:
         raise StaleResourceError()
@@ -491,6 +551,10 @@ async def execute_promotion(
             "Source and destination academic years must differ.",
             code="SAME_ACADEMIC_YEAR",
         )
+
+    # Serialize promotion with lifecycle changes on both years.
+    await ensure_year_allows_changes(session, ctx.school_id, source_year.id)
+    await ensure_year_accepts_new_records(session, ctx.school_id, dest_year.id)
 
     # --- Phase 2: Validate destination cohorts ---
     dest_cohorts = await session.scalars(

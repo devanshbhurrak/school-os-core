@@ -13,8 +13,9 @@ from app.core.errors import (
     StaleResourceError,
 )
 from app.core.hashing import hash_password
+from app.db.rls import set_tenant_context
 from app.modules.iam.enums import MembershipStatus, UserStatus
-from app.modules.iam.models import Membership, User
+from app.modules.iam.models import Membership, School, User
 from app.modules.iam.schools import repository as schools_repository
 from app.modules.iam.users import repository
 from app.modules.iam.users.schemas import PlatformAdminToggle, UserCreate, UserUpdate
@@ -24,7 +25,38 @@ _SNAPSHOT_FIELDS = ["email", "phone", "status", "must_change_password", "is_plat
 
 
 async def create(session: AsyncSession, ctx: RequestContext, data: UserCreate) -> User:
-    if ctx.organization_id is None:
+    organization_id = ctx.organization_id
+    if ctx.is_platform_admin:
+        if ctx.organization_id and data.organization_id and ctx.organization_id != data.organization_id:
+            raise InvalidRequestError(
+                "The supplied organization does not match the active platform target."
+            )
+        organization_id = ctx.organization_id or data.organization_id
+        school = None
+        if data.school_id:
+            school = await session.get(School, data.school_id)
+            if school is None or school.deleted_at is not None:
+                raise NotFoundError("The school was not found.", code="SCHOOL_NOT_FOUND")
+            if organization_id is None:
+                organization_id = school.organization_id
+            elif organization_id != school.organization_id:
+                raise InvalidRequestError("The school does not belong to the target organization.")
+        if organization_id is None:
+            raise InvalidRequestError(
+                "organization_id or school_id is required when creating a user without an organization context."
+            )
+        await set_tenant_context(
+            session,
+            school_id=data.school_id,
+            organization_id=organization_id,
+            platform_catalog=True,
+        )
+        ctx.organization_id = organization_id
+        ctx.school_id = data.school_id
+    elif data.organization_id is not None and data.organization_id != ctx.organization_id:
+        raise InvalidRequestError("organization_id does not match the active organization context.")
+
+    if organization_id is None:
         raise InvalidRequestError("No organization context is set for this request.")
 
     if data.email and await repository.get_by_email(session, data.email):
@@ -40,8 +72,8 @@ async def create(session: AsyncSession, ctx: RequestContext, data: UserCreate) -
             details={"phone": data.phone},
         )
 
-    if data.school_id:
-        school = await schools_repository.get_by_id(session, ctx.organization_id, data.school_id)
+    if data.school_id and not ctx.is_platform_admin:
+        school = await schools_repository.get_by_id(session, organization_id, data.school_id)
         if school is None:
             raise NotFoundError("The school was not found.", code="SCHOOL_NOT_FOUND")
 
@@ -57,7 +89,7 @@ async def create(session: AsyncSession, ctx: RequestContext, data: UserCreate) -
 
     membership = Membership(
         user_id=user.id,
-        organization_id=ctx.organization_id,
+        organization_id=organization_id,
         school_id=data.school_id,
         status=MembershipStatus.ACTIVE.value,
         is_default=True,

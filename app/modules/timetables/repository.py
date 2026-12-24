@@ -54,10 +54,11 @@ async def list_timetables(
 
 
 async def find_conflicts(
-    session: AsyncSession, timetable_id: str, school_id: str
+    session: AsyncSession, school_id: str, academic_year_id: str
 ) -> list[dict]:
-    """Find teacher and cohort conflicts within a timetable's slots."""
-    # Get all active slots for this timetable
+    """Find teacher and cohort conflicts among active slots for a school+year."""
+    # Get all active slots for this school+academic year so publish validation
+    # is meaningful even when slots are not explicitly linked to a header.
     stmt = (
         select(TimetableSlot)
         .options(
@@ -66,8 +67,8 @@ async def find_conflicts(
             selectinload(TimetableSlot.period_definition),
         )
         .where(
-            TimetableSlot.timetable_id == timetable_id,
             TimetableSlot.school_id == school_id,
+            TimetableSlot.academic_year_id == academic_year_id,
             TimetableSlot.status == TimetableSlotStatus.ACTIVE,
         )
     )

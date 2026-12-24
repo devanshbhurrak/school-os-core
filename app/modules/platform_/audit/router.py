@@ -37,7 +37,11 @@ async def list_audit_logs(
 ):
     # An explicit school outside the principal's reach is indistinguishable
     # from an empty result — no tenant information leaks.
-    if school_id is not None and school_id not in ctx.accessible_school_ids:
+    if (
+        not ctx.is_platform_admin
+        and school_id is not None
+        and school_id not in ctx.accessible_school_ids
+    ):
         return CursorPage(items=[], next_cursor=None, has_more=False)
 
     effective_school_id = school_id if school_id is not None else ctx.school_id
@@ -71,7 +75,7 @@ async def get_audit_log(
 ):
     school_id = ctx.school_id
     organization_id = None if school_id else ctx.organization_id
-    if school_id is None and organization_id is None:
+    if school_id is None and organization_id is None and not ctx.is_platform_admin:
         raise NotFoundError(
             "The audit log was not found.", code="AUDIT_LOG_NOT_FOUND"
         )

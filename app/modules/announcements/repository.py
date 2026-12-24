@@ -39,9 +39,13 @@ async def list_announcements(
     status: AnnouncementStatus | None = None,
     priority: AnnouncementPriority | None = None,
 ) -> CursorPage[Announcement]:
-    stmt = select(Announcement).where(
-        Announcement.school_id == school_id,
-        Announcement.deleted_at.is_(None),
+    stmt = (
+        select(Announcement)
+        .options(selectinload(Announcement.targets))
+        .where(
+            Announcement.school_id == school_id,
+            Announcement.deleted_at.is_(None),
+        )
     )
     if status is not None:
         stmt = stmt.where(Announcement.status == status)
@@ -83,10 +87,14 @@ async def list_feed(
 ) -> CursorPage[Announcement]:
     """Published, non-expired announcements ordered newest-first."""
     now = datetime.now(UTC)
-    stmt = select(Announcement).where(
-        Announcement.school_id == school_id,
-        Announcement.deleted_at.is_(None),
-        Announcement.status == AnnouncementStatus.PUBLISHED,
-        or_(Announcement.expires_at.is_(None), Announcement.expires_at > now),
+    stmt = (
+        select(Announcement)
+        .options(selectinload(Announcement.targets))
+        .where(
+            Announcement.school_id == school_id,
+            Announcement.deleted_at.is_(None),
+            Announcement.status == AnnouncementStatus.PUBLISHED,
+            or_(Announcement.expires_at.is_(None), Announcement.expires_at > now),
+        )
     )
     return await paginate_cursor(session, stmt, params, model=Announcement)

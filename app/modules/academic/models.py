@@ -8,6 +8,7 @@ from datetime import date
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Date,
     ForeignKey,
     Index,
@@ -51,14 +52,19 @@ class AcademicYear(PKMixin, TimestampMixin, VersionMixin, SoftDeleteMixin, Actor
     status: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
-        default=AcademicYearStatus.DRAFT.value,
-        server_default=AcademicYearStatus.DRAFT.value,
+        default=AcademicYearStatus.PLANNED.value,
+        server_default=AcademicYearStatus.PLANNED.value,
     )
 
     __table_args__ = (
         UniqueConstraint("school_id", "code", name="uq_academic_years_school_id_code"),
         enum_check("status", AcademicYearStatus, "status"),
+        CheckConstraint(
+            "is_current = (status = 'ACTIVE')",
+            name="ck_academic_years_status_is_current",
+        ),
         Index("ix_academic_years_school_id_is_current", "school_id", "is_current"),
+        Index("ix_academic_years_school_id_status", "school_id", "status"),
     )
 
 

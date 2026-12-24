@@ -9,6 +9,10 @@ from app.core.context import RequestContext
 from app.core.errors import ConflictError, InvalidRequestError, NotFoundError, StaleResourceError
 from app.modules.academic.academic_classes import repository as classes_repository
 from app.modules.academic.academic_years import repository as years_repository
+from app.modules.academic.academic_years.guards import (
+    ensure_year_accepts_new_records,
+    ensure_year_allows_changes,
+)
 from app.modules.academic.cohorts import repository
 from app.modules.academic.cohorts.schemas import CohortCreate, CohortUpdate
 from app.modules.academic.models import Cohort
@@ -21,8 +25,10 @@ async def create(session: AsyncSession, ctx: RequestContext, data: CohortCreate)
     if ctx.school_id is None:
         raise InvalidRequestError("No school context is set for this request.")
 
-    if not await years_repository.get_by_id(session, ctx.school_id, data.academic_year_id):
+    year = await years_repository.get_by_id(session, ctx.school_id, data.academic_year_id)
+    if year is None:
         raise NotFoundError("The academic year was not found.", code="ACADEMIC_YEAR_NOT_FOUND")
+    await ensure_year_accepts_new_records(session, ctx.school_id, year.id)
 
     if not await classes_repository.get_by_id(session, ctx.school_id, data.academic_class_id):
         raise NotFoundError("The academic class was not found.", code="ACADEMIC_CLASS_NOT_FOUND")
@@ -62,6 +68,9 @@ async def update(
     cohort: Cohort,
     data: CohortUpdate,
 ) -> Cohort:
+    year = await years_repository.get_by_id(session, ctx.school_id, cohort.academic_year_id)
+    if year is not None:
+        await ensure_year_allows_changes(session, ctx.school_id, year.id)
     if cohort.version != data.version:
         raise StaleResourceError()
 
@@ -84,6 +93,10 @@ async def update(
 
 
 async def delete(session: AsyncSession, ctx: RequestContext, cohort: Cohort, version: int) -> None:
+    year = await years_repository.get_by_id(session, ctx.school_id, cohort.academic_year_id)
+    if year is not None:
+        # Deleting a cohort while CLOSING could create unresolved placement blockers.
+        await ensure_year_accepts_new_records(session, ctx.school_id, year.id)
     if cohort.version != version:
         raise StaleResourceError()
 

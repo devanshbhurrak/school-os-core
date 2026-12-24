@@ -172,22 +172,43 @@ async def test_academic_year_is_current_only_one(seeded_world, client):
 
     r1 = await client.post(
         "/api/v1/academic-years",
-        json={"code": "Y1", "name": "Year 1", "start_date": "2023-04-01", "end_date": "2024-03-31", "is_current": True},
+        json={"code": "Y1", "name": "Year 1", "start_date": "2023-04-01", "end_date": "2024-03-31"},
         headers=hdrs,
     )
-    year1_id = r1.json()["id"]
+    assert r1.status_code == 201
+    year1 = r1.json()
+    assert year1["status"] == "PLANNED"
+    assert year1["is_current"] is False
+
+    activated = await client.post(
+        f"/api/v1/academic-years/{year1['id']}/activate",
+        json={"version": year1["version"]},
+        headers=hdrs,
+    )
+    assert activated.status_code == 200
+    assert activated.json()["status"] == "ACTIVE"
+    assert activated.json()["is_current"] is True
 
     r2 = await client.post(
         "/api/v1/academic-years",
-        json={"code": "Y2", "name": "Year 2", "start_date": "2024-04-01", "end_date": "2025-03-31", "is_current": True},
+        json={"code": "Y2", "name": "Year 2", "start_date": "2024-04-01", "end_date": "2025-03-31"},
         headers=hdrs,
     )
     assert r2.status_code == 201
+    assert r2.json()["status"] == "PLANNED"
+    assert r2.json()["is_current"] is False
 
-    # Year 1 should no longer be current
-    r1_get = await client.get(f"/api/v1/academic-years/{year1_id}", headers=hdrs)
-    assert r1_get.json()["is_current"] is False
-    assert r2.json()["is_current"] is True
+    # Only one active/current year is permitted per school.
+    second = await client.post(
+        f"/api/v1/academic-years/{r2.json()['id']}/activate",
+        json={"version": r2.json()["version"]},
+        headers=hdrs,
+    )
+    assert second.status_code == 409
+    assert second.json()["error"]["code"] == "ACADEMIC_YEAR_ALREADY_ACTIVE"
+
+    r1_get = await client.get(f"/api/v1/academic-years/{year1['id']}", headers=hdrs)
+    assert r1_get.json()["is_current"] is True
 
 
 async def test_academic_year_stale_version_409(seeded_world, client):

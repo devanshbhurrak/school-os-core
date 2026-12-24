@@ -7,7 +7,10 @@ audit row consumes. It is produced by `get_context` (below), which:
   2. Loads their active memberships and grants.
   3. Validates `X-School-ID` against those memberships — the header *selects*
      a school the caller already belongs to; it never *grants* access.
-  4. Establishes the RLS transaction context (`SET LOCAL`).
+  4. For platform administrators only, resolves an explicit target
+     organization/school from `X-Organization-ID` / `X-School-ID`, path or
+     query parameters. The target is validated before binding RLS context.
+  5. Establishes the RLS transaction context (`SET LOCAL`).
 """
 from __future__ import annotations
 
@@ -73,34 +76,52 @@ class RequestContext:
 async def get_context(
     request: Request,
     school_id_header: Annotated[str | None, Header(alias="X-School-ID")] = None,
+    organization_id_header: Annotated[str | None, Header(alias="X-Organization-ID")] = None,
     user_id: Annotated[str, Depends(get_current_user_id)] = ...,
     session: Annotated[AsyncSession, Depends(get_db)] = ...,
 ) -> RequestContext:
     """Resolve the authenticated principal and bind the RLS tenant context.
 
-    A5: the resolved principal is cached on `request.state` keyed by
-    `(user_id, requested_school_id)` so a single request that checks multiple
-    permissions (or resolves the principal via several dependencies) performs
-    exactly one DB resolution. The cache lives and dies with the request —
-    never shared across requests.
+    A5: the resolved principal is cached on `request.state` keyed by the
+    identity and any explicit target selectors so a single request that checks
+    multiple permissions performs exactly one DB resolution. The cache lives
+    and dies with the request — never shared across requests.
     """
     from app.db.rls import set_tenant_context
     from app.modules.iam.principal import resolve_principal
 
-    cache: dict[tuple[str | None, str | None], object] = getattr(
+    path_org = request.path_params.get("organization_id")
+    path_school = request.path_params.get("school_id")
+    query_org = request.query_params.get("organization_id")
+    query_school = request.query_params.get("school_id")
+
+    # Non-platform callers only ever select a tenant with X-School-ID; their
+    # memberships authorize it. Platform administrators may additionally use
+    # an explicit path/query target, which is validated server-side.
+    target_school_id = school_id_header or path_school or query_school
+    target_organization_id = organization_id_header or path_org or query_org
+
+    cache: dict[tuple[str | None, str | None, str | None, str | None], object] = getattr(
         request.state, "_principal_cache", None
     )
     if cache is None:
         cache = {}
         request.state._principal_cache = cache
 
-    cache_key = (user_id, school_id_header)
+    cache_key = (
+        user_id,
+        school_id_header,
+        target_school_id,
+        target_organization_id,
+    )
     principal = cache.get(cache_key)
     if principal is None:
         principal = await resolve_principal(
             session,
             user_id=user_id,
             requested_school_id=school_id_header,
+            target_school_id=target_school_id,
+            target_organization_id=target_organization_id,
         )
         cache[cache_key] = principal
 
@@ -108,7 +129,7 @@ async def get_context(
         session,
         school_id=principal.school_id,
         organization_id=principal.organization_id,
-        is_platform_admin=principal.is_platform_admin,
+        platform_catalog=principal.is_platform_admin,
     )
 
     request_id = get_request_id(request)

@@ -14,6 +14,7 @@ class UserCreate(BaseModel):
     phone: str | None = Field(default=None, max_length=24)
     password: str | None = Field(default=None, min_length=8, max_length=128)
     school_id: str | None = None
+    organization_id: str | None = Field(default=None, min_length=1, max_length=64)
 
     @model_validator(mode="after")
     def _require_identifier(self) -> UserCreate:

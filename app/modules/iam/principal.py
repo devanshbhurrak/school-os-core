@@ -34,6 +34,7 @@ from app.modules.iam.enums import MembershipStatus, SchoolStatus, UserStatus
 from app.modules.iam.models import (
     Membership,
     MembershipRole,
+    Organization,
     Role,
     RolePermission,
     School,
@@ -61,11 +62,18 @@ async def resolve_principal(
     *,
     user_id: str,
     requested_school_id: str | None = None,
+    target_school_id: str | None = None,
+    target_organization_id: str | None = None,
 ) -> Principal:
     user = await _load_user(session, user_id)
 
     if user.is_platform_admin:
-        return await _platform_principal(session, user, requested_school_id)
+        return await _platform_principal(
+            session,
+            user,
+            target_school_id=target_school_id,
+            target_organization_id=target_organization_id,
+        )
 
     await set_principal_context(session, user_id=user_id)
     memberships = await _load_active_memberships(session, user_id)
@@ -266,30 +274,53 @@ def _collect_grants(
 async def _platform_principal(
     session: AsyncSession,
     user: User,
-    requested_school_id: str | None,
+    *,
+    target_school_id: str | None,
+    target_organization_id: str | None,
 ) -> Principal:
-    """Platform staff bypass tenancy but still get a concrete active school when
-    they select one, so their actions are audited against it."""
-    await set_principal_context(session, user_id=user.id, is_platform_admin=True)
+    """Resolve an explicit platform target without any tenant-wide DB bypass.
+
+    Platform staff may read the narrow platform catalog (organization, school,
+    role and membership metadata), but tenant rows remain behind fail-closed
+    RLS. If the request selects a school or organization, we validate it and
+    bind that context for the transaction. Otherwise only catalog reads work.
+    """
+    await set_principal_context(session, user_id=user.id)
+    await set_tenant_context(
+        session, school_id=None, organization_id=None, platform_catalog=True
+    )
+
     organization_id: str | None = None
-    if requested_school_id is not None:
-        school = await session.get(School, requested_school_id)
+    school_id: str | None = None
+    if target_school_id is not None:
+        school = await session.get(School, target_school_id)
         if school is None or school.deleted_at is not None:
             raise TenantContextError()
+        school_id = school.id
         organization_id = school.organization_id
+        if target_organization_id is not None and target_organization_id != organization_id:
+            raise TenantContextError()
+    elif target_organization_id is not None:
+        organization = await session.get(Organization, target_organization_id)
+        if organization is None or organization.deleted_at is not None:
+            raise TenantContextError()
+        organization_id = organization.id
+
     await set_tenant_context(
         session,
-        school_id=requested_school_id,
+        school_id=school_id,
         organization_id=organization_id,
-        is_platform_admin=True,
+        platform_catalog=True,
     )
+    await clear_principal_identity(session)
 
     return Principal(
         user_id=user.id,
         person_id=user.person_id,
         email=user.email,
         organization_id=organization_id,
-        school_id=requested_school_id,
+        school_id=school_id,
+        accessible_school_ids=frozenset({school_id}) if school_id else frozenset(),
         role_codes=frozenset({"SUPER_ADMIN"}),
         scope=DataScope.PLATFORM,
         is_platform_admin=True,

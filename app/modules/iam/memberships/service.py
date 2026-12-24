@@ -13,6 +13,7 @@ from app.core.errors import (
     NotFoundError,
     StaleResourceError,
 )
+from app.db.rls import set_tenant_context
 from app.modules.iam.enums import MembershipStatus
 from app.modules.iam.memberships import repository
 from app.modules.iam.memberships.schemas import (
@@ -20,7 +21,7 @@ from app.modules.iam.memberships.schemas import (
     MembershipUpdate,
     RoleGrantCreate,
 )
-from app.modules.iam.models import Membership, MembershipRole
+from app.modules.iam.models import Membership, MembershipRole, School
 from app.modules.iam.roles import authority as roles_authority
 from app.modules.iam.roles import repository as roles_repository
 from app.modules.iam.schools import repository as schools_repository
@@ -31,7 +32,44 @@ _SNAPSHOT_FIELDS = ["user_id", "organization_id", "school_id", "status", "start_
 
 
 async def create(session: AsyncSession, ctx: RequestContext, data: MembershipCreate) -> Membership:
-    if ctx.organization_id is None:
+    organization_id = ctx.organization_id
+    if ctx.is_platform_admin:
+        if ctx.organization_id and data.organization_id and ctx.organization_id != data.organization_id:
+            raise InvalidRequestError(
+                "The supplied organization does not match the active platform target."
+            )
+        organization_id = ctx.organization_id or data.organization_id
+        school = None
+        if data.school_id:
+            school = await session.get(School, data.school_id)
+            if school is None or school.deleted_at is not None:
+                raise NotFoundError("The school was not found.", code="SCHOOL_NOT_FOUND")
+            if organization_id is None:
+                organization_id = school.organization_id
+            elif organization_id != school.organization_id:
+                raise InvalidRequestError("The school does not belong to the target organization.")
+        if organization_id is None:
+            organization_ids = await repository.list_organization_ids_for_user(
+                session, data.user_id
+            )
+            if len(organization_ids) == 1:
+                organization_id = organization_ids[0]
+        if organization_id is None:
+            raise InvalidRequestError(
+                "organization_id is required when creating a membership without an organization context."
+            )
+        await set_tenant_context(
+            session,
+            school_id=data.school_id,
+            organization_id=organization_id,
+            platform_catalog=True,
+        )
+        ctx.organization_id = organization_id
+        ctx.school_id = data.school_id
+    elif data.organization_id is not None and data.organization_id != ctx.organization_id:
+        raise InvalidRequestError("organization_id does not match the active organization context.")
+
+    if organization_id is None:
         raise InvalidRequestError("No organization context is set for this request.")
 
     user = await users_repository.get_by_id(session, data.user_id)
@@ -39,12 +77,12 @@ async def create(session: AsyncSession, ctx: RequestContext, data: MembershipCre
         raise NotFoundError("The user was not found.", code="USER_NOT_FOUND")
 
     if data.school_id:
-        school = await schools_repository.get_by_id(session, ctx.organization_id, data.school_id)
+        school = await schools_repository.get_by_id(session, organization_id, data.school_id)
         if school is None:
             raise NotFoundError("The school was not found.", code="SCHOOL_NOT_FOUND")
 
     existing = await repository.get_active_for_user_school(
-        session, data.user_id, ctx.organization_id, data.school_id
+        session, data.user_id, organization_id, data.school_id
     )
     if existing:
         raise ConflictError(
@@ -55,7 +93,7 @@ async def create(session: AsyncSession, ctx: RequestContext, data: MembershipCre
 
     roles = []
     for role_id in data.role_ids:
-        role = await roles_repository.get_org_role(session, ctx.organization_id, role_id)
+        role = await roles_repository.get_org_role(session, organization_id, role_id)
         if role is None or role.archived_at is not None:
             raise NotFoundError("A requested role was not found.", code="ROLE_NOT_FOUND")
         await roles_authority.assert_grantable_role(session, ctx, role)
@@ -63,7 +101,7 @@ async def create(session: AsyncSession, ctx: RequestContext, data: MembershipCre
 
     memberships = Membership(
         user_id=data.user_id,
-        organization_id=ctx.organization_id,
+        organization_id=organization_id,
         school_id=data.school_id,
         status=MembershipStatus.ACTIVE.value,
         start_date=data.start_date,
@@ -224,6 +262,18 @@ async def revoke_role(
 
 async def get_owned(session: AsyncSession, ctx: RequestContext, membership_id: str) -> Membership:
     if ctx.organization_id is None:
+        if ctx.is_platform_admin:
+            membership = await session.get(Membership, membership_id)
+            if membership is not None:
+                await set_tenant_context(
+                    session,
+                    school_id=membership.school_id,
+                    organization_id=membership.organization_id,
+                    platform_catalog=True,
+                )
+                ctx.organization_id = membership.organization_id
+                ctx.school_id = membership.school_id
+                return membership
         raise NotFoundError("The membership was not found.", code="MEMBERSHIP_NOT_FOUND")
     membership = await repository.get_by_id(session, ctx.organization_id, membership_id)
     if membership is None:

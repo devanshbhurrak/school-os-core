@@ -15,6 +15,7 @@ from app.core.errors import (
     StaleResourceError,
 )
 from app.core.permissions import DataScope
+from app.db.rls import set_tenant_context
 from app.modules.iam.models import Permission, Role, RolePermission
 from app.modules.iam.roles import authority, repository
 from app.modules.iam.roles.schemas import RoleCreate, RoleUpdate
@@ -167,6 +168,15 @@ async def get_owned(session: AsyncSession, ctx: RequestContext, role_id: str) ->
         role = await repository.get_by_id(session, role_id)
         if role is None or role.archived_at is not None:
             raise NotFoundError("The role was not found.", code="ROLE_NOT_FOUND")
+        if ctx.is_platform_admin and role.organization_id is not None:
+            await set_tenant_context(
+                session,
+                school_id=None,
+                organization_id=role.organization_id,
+                platform_catalog=True,
+            )
+            ctx.organization_id = role.organization_id
+            ctx.school_id = None
         return role
     role = await repository.get_org_role(session, ctx.organization_id, role_id)
     if role is None:

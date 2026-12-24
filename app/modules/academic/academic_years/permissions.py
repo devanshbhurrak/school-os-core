@@ -8,3 +8,12 @@ P_ACADEMIC_YEAR_READ = registry.register("academic", "academic_year", Action.REA
 P_ACADEMIC_YEAR_CREATE = registry.register("academic", "academic_year", Action.CREATE, "Create an academic year")
 P_ACADEMIC_YEAR_UPDATE = registry.register("academic", "academic_year", Action.UPDATE, "Update an academic year")
 P_ACADEMIC_YEAR_DELETE = registry.register("academic", "academic_year", Action.DELETE, "Delete an academic year")
+P_ACADEMIC_YEAR_ACTIVATE = registry.register(
+    "academic", "academic_year", "activate", "Activate a planned academic year"
+)
+P_ACADEMIC_YEAR_CLOSE = registry.register(
+    "academic", "academic_year", "close", "Validate and start closure of an academic year"
+)
+P_ACADEMIC_YEAR_ARCHIVE = registry.register(
+    "academic", "academic_year", Action.ARCHIVE, "Archive a closing academic year"
+)

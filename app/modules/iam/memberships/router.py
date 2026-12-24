@@ -41,6 +41,10 @@ async def list_memberships(
     session: SessionDep = None,
 ):
     if ctx.organization_id is None:
+        if ctx.is_platform_admin:
+            return await repository.list_all_memberships(
+                session, params, school_id=school_id, user_id=user_id
+            )
         from app.core.pagination import CursorPage as CP
 
         return CP(items=[], next_cursor=None, has_more=False)

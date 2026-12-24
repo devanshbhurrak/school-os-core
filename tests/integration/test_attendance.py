@@ -28,7 +28,6 @@ async def _create_academic_year(client, user_id: str, school_id: str, code: str 
             "name": f"Year {code}",
             "start_date": "2024-09-01",
             "end_date": "2025-07-31",
-            "is_current": True,
         },
         headers=school_auth(user_id, school_id),
     )

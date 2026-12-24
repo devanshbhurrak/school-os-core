@@ -47,3 +47,29 @@ tests/             unit (no DB) · integration (needs TEST_DATABASE_URL)
 
 Adding a module touches exactly two shared files: one `include_router` line in
 `app/api/v1/router.py` and one import in `alembic/env.py`.
+
+## Academic-year lifecycle and write rules
+
+Lifecycle: `PLANNED -> ACTIVE -> CLOSING -> ARCHIVED`. `status = ACTIVE` is the
+single source of truth for the current year; the legacy `is_current` response
+field is derived and protected by the database check constraint
+`ck_academic_years_status_is_current`.
+
+* **Closure blockers:** draft attendance sessions, draft timetables,
+  enrollment/cohort academic-year or class mismatches, deleted cohorts,
+  invalid enrollment dates, ACTIVE enrollments for non-ACTIVE students, and
+  teacher-assignment/cohort year mismatches.
+* **Non-blocking warnings:** active enrollments with valid year placement
+  (historical records are preserved; promotion can run before closure if the
+  school requires it), active terms, and unscoped pending imports.
+* **During `CLOSING`:** creating or structurally changing year-scoped records
+  is rejected with `ACADEMIC_YEAR_CLOSING` (terms, cohorts, enrollments,
+  attendance sessions, timetables, periods, slots, teacher assignments,
+  class-subject links). Existing records can still be updated, submitted,
+  published, archived, transferred or completed to resolve closure work;
+  enrollment roll-number edits and reactivation are blocked. Final archival
+  revalidates blockers under an exclusive lock on the academic-year row.
+* **Overlap:** non-deleted academic years for the same school cannot overlap
+  (`ex_academic_years_no_overlap`, inclusive date-range semantics). Adjacent
+  years are allowed. Writes are serialized per school with a transaction-scoped
+  advisory lock, and the exclusion constraint is the database backstop.

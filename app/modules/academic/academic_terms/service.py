@@ -9,6 +9,10 @@ from app.core.context import RequestContext
 from app.core.errors import ConflictError, InvalidRequestError, NotFoundError, StaleResourceError
 from app.modules.academic.academic_terms import repository
 from app.modules.academic.academic_terms.schemas import AcademicTermCreate, AcademicTermUpdate
+from app.modules.academic.academic_years.guards import (
+    ensure_year_accepts_new_records,
+    ensure_year_allows_changes,
+)
 from app.modules.academic.models import AcademicTerm, AcademicYear
 from app.modules.platform_.audit.service import audit, snapshot
 
@@ -49,6 +53,7 @@ async def create(session: AsyncSession, ctx: RequestContext, data: AcademicTermC
         raise InvalidRequestError("No school context is set for this request.")
 
     year = await _get_year(session, ctx.school_id, data.academic_year_id)
+    await ensure_year_accepts_new_records(session, ctx.school_id, year.id)
     _validate_term_dates(data.start_date, data.end_date, year.start_date, year.end_date)
 
     if await repository.get_by_code(session, ctx.school_id, data.academic_year_id, data.code):
@@ -93,6 +98,7 @@ async def update(
     new_start = payload.get("start_date", term.start_date)
     new_end = payload.get("end_date", term.end_date)
     year = await _get_year(session, ctx.school_id, term.academic_year_id)
+    await ensure_year_allows_changes(session, ctx.school_id, year.id)
     _validate_term_dates(new_start, new_end, year.start_date, year.end_date)
 
     before = _term_snapshot(term)
@@ -114,6 +120,8 @@ async def update(
 
 
 async def delete(session: AsyncSession, ctx: RequestContext, term: AcademicTerm, version: int) -> None:
+    year = await _get_year(session, ctx.school_id, term.academic_year_id)
+    await ensure_year_allows_changes(session, ctx.school_id, year.id)
     if term.version != version:
         raise StaleResourceError()
 

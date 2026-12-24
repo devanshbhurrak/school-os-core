@@ -5,9 +5,21 @@ from enum import StrEnum
 
 
 class AcademicYearStatus(StrEnum):
-    DRAFT = "DRAFT"
+    """Explicit academic-year lifecycle.
+
+    Allowed transitions only:
+
+        PLANNED -> ACTIVE -> CLOSING -> ARCHIVED
+
+    ``status = ACTIVE`` is the authoritative current-year state. The legacy
+    ``is_current`` column is a derived compatibility field and must always equal
+    ``status == ACTIVE``.
+    """
+
+    PLANNED = "PLANNED"
     ACTIVE = "ACTIVE"
-    CLOSED = "CLOSED"
+    CLOSING = "CLOSING"
+    ARCHIVED = "ARCHIVED"
 
 
 class AcademicTermStatus(StrEnum):

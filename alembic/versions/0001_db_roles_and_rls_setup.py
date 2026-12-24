@@ -46,32 +46,31 @@ def upgrade() -> None:
     )
 
     # Attach the login roles as members so RLS policies bound TO app_user apply
-    # to the application connection.
+    # to the application connection. Membership is deliberately granted without
+    # ADMIN OPTION: runtime roles must not be able to extend their own role
+    # memberships or privileges.
     op.execute(
         """
         DO $$
         BEGIN
             IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'school_os_app') THEN
-                -- Only grant if school_os_app is not already a member of app_user with admin option
                 IF NOT EXISTS (
                     SELECT 1 FROM pg_auth_members m
                     JOIN pg_roles r ON r.oid = m.roleid
                     JOIN pg_roles mem ON mem.oid = m.member
-                    WHERE r.rolname = 'app_user' AND mem.rolname = 'school_os_app' AND m.admin_option
+                    WHERE r.rolname = 'app_user' AND mem.rolname = 'school_os_app'
                 ) THEN
-                    EXECUTE 'GRANT app_user TO school_os_app WITH ADMIN OPTION';
+                    EXECUTE 'GRANT app_user TO school_os_app';
                 END IF;
             END IF;
             IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'school_os_migrator') THEN
-                -- Only grant if school_os_migrator is not already a member of app_migrator with admin option
-                -- Also skip self-grant (grantor cannot grant ADMIN OPTION to themselves)
                 IF NOT EXISTS (
                     SELECT 1 FROM pg_auth_members m
                     JOIN pg_roles r ON r.oid = m.roleid
                     JOIN pg_roles mem ON mem.oid = m.member
-                    WHERE r.rolname = 'app_migrator' AND mem.rolname = 'school_os_migrator' AND m.admin_option
+                    WHERE r.rolname = 'app_migrator' AND mem.rolname = 'school_os_migrator'
                 ) THEN
-                    EXECUTE 'GRANT app_migrator TO school_os_migrator WITH ADMIN OPTION';
+                    EXECUTE 'GRANT app_migrator TO school_os_migrator';
                 END IF;
             END IF;
         END $$;

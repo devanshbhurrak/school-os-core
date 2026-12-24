@@ -22,8 +22,13 @@ async def test_preview_promotion_success(
     app_session, ctx, academic_year_factory, student_factory, cohort_factory
 ):
     """Test successful promotion preview with eligible students."""
-    source_year = await academic_year_factory(name="2024-25", code="2024-25", is_current=True)
-    dest_year = await academic_year_factory(name="2025-26", code="2025-26")
+    source_year = await academic_year_factory(name="2024-25", code="2024-25", status="ACTIVE")
+    dest_year = await academic_year_factory(
+        name="2025-26",
+        code="2025-26",
+        start_date=date(2025, 6, 1),
+        end_date=date(2026, 5, 31),
+    )
 
     academic_class = await _create_academic_class(ctx.school_id, ctx.organization_id, app_session, "Grade 5", "G5")
     source_cohort = await cohort_factory(
@@ -82,7 +87,12 @@ async def test_preview_promotion_ineligible_student_status(
 ):
     """Test preview with ineligible student statuses."""
     source_year = await academic_year_factory(name="2024-25", code="2024-25")
-    dest_year = await academic_year_factory(name="2025-26", code="2025-26")
+    dest_year = await academic_year_factory(
+        name="2025-26",
+        code="2025-26",
+        start_date=date(2025, 6, 1),
+        end_date=date(2026, 5, 31),
+    )
 
     academic_class = await _create_academic_class(ctx.school_id, ctx.organization_id, app_session, "Grade 5", "G5")
     source_cohort = await cohort_factory(
@@ -156,7 +166,12 @@ async def test_preview_promotion_already_enrolled_destination(
 ):
     """Test preview excludes students already enrolled in destination year."""
     source_year = await academic_year_factory(name="2024-25", code="2024-25")
-    dest_year = await academic_year_factory(name="2025-26", code="2025-26")
+    dest_year = await academic_year_factory(
+        name="2025-26",
+        code="2025-26",
+        start_date=date(2025, 6, 1),
+        end_date=date(2026, 5, 31),
+    )
 
     academic_class = await _create_academic_class(ctx.school_id, ctx.organization_id, app_session, "Grade 5", "G5")
     source_cohort = await cohort_factory(
@@ -230,7 +245,12 @@ async def test_execute_promotion_success(
 ):
     """Test successful promotion execution with lineage."""
     source_year = await academic_year_factory(name="2024-25", code="2024-25")
-    dest_year = await academic_year_factory(name="2025-26", code="2025-26")
+    dest_year = await academic_year_factory(
+        name="2025-26",
+        code="2025-26",
+        start_date=date(2025, 6, 1),
+        end_date=date(2026, 5, 31),
+    )
 
     academic_class = await _create_academic_class(ctx.school_id, ctx.organization_id, app_session, "Grade 5", "G5")
     source_cohort = await cohort_factory(
@@ -305,9 +325,19 @@ async def test_execute_promotion_preserves_lineage(
     app_session, ctx, academic_year_factory, student_factory, cohort_factory
 ):
     """Test that promotion creates correct lineage chain."""
-    source_year = await academic_year_factory(name="2023-24", code="2023-24")
+    source_year = await academic_year_factory(
+        name="2023-24",
+        code="2023-24",
+        start_date=date(2023, 6, 1),
+        end_date=date(2024, 5, 31),
+    )
     mid_year = await academic_year_factory(name="2024-25", code="2024-25")
-    dest_year = await academic_year_factory(name="2025-26", code="2025-26")
+    dest_year = await academic_year_factory(
+        name="2025-26",
+        code="2025-26",
+        start_date=date(2025, 6, 1),
+        end_date=date(2026, 5, 31),
+    )
 
     academic_class = await _create_academic_class(ctx.school_id, ctx.organization_id, app_session, "Grade 5", "G5")
 
@@ -385,7 +415,12 @@ async def test_execute_promotion_all_or_nothing_on_validation_failure(
 ):
     """Test that validation failure rolls back all changes."""
     source_year = await academic_year_factory(name="2024-25", code="2024-25")
-    dest_year = await academic_year_factory(name="2025-26", code="2025-26")
+    dest_year = await academic_year_factory(
+        name="2025-26",
+        code="2025-26",
+        start_date=date(2025, 6, 1),
+        end_date=date(2026, 5, 31),
+    )
 
     academic_class = await _create_academic_class(ctx.school_id, ctx.organization_id, app_session, "Grade 5", "G5")
     source_cohort = await cohort_factory(
@@ -457,7 +492,12 @@ async def test_execute_promotion_duplicate_student_in_request(
 ):
     """Test duplicate student in request raises error."""
     source_year = await academic_year_factory(name="2024-25", code="2024-25")
-    dest_year = await academic_year_factory(name="2025-26", code="2025-26")
+    dest_year = await academic_year_factory(
+        name="2025-26",
+        code="2025-26",
+        start_date=date(2025, 6, 1),
+        end_date=date(2026, 5, 31),
+    )
 
     academic_class = await _create_academic_class(ctx.school_id, ctx.organization_id, app_session, "Grade 5", "G5")
     source_cohort = await cohort_factory(
@@ -522,7 +562,12 @@ async def test_execute_promotion_cross_school_cohort_rejected(
 ):
     """Test that destination cohort from different school is rejected."""
     source_year = await academic_year_factory(name="2024-25", code="2024-25")
-    dest_year = await academic_year_factory(name="2025-26", code="2025-26")
+    dest_year = await academic_year_factory(
+        name="2025-26",
+        code="2025-26",
+        start_date=date(2025, 6, 1),
+        end_date=date(2026, 5, 31),
+    )
 
     other_school_id = await other_school_factory(ctx.organization_id)
     from app.db.rls import set_tenant_context
@@ -591,7 +636,12 @@ async def test_execute_promotion_class_cohort_mismatch(
 ):
     """Test that academic class must match cohort's class."""
     source_year = await academic_year_factory(name="2024-25", code="2024-25")
-    dest_year = await academic_year_factory(name="2025-26", code="2025-26")
+    dest_year = await academic_year_factory(
+        name="2025-26",
+        code="2025-26",
+        start_date=date(2025, 6, 1),
+        end_date=date(2026, 5, 31),
+    )
 
     academic_class = await _create_academic_class(ctx.school_id, ctx.organization_id, app_session, "Grade 5", "G5")
     other_class = await _create_academic_class(ctx.school_id, ctx.organization_id, app_session, "Grade 6", "G6")
@@ -646,7 +696,12 @@ async def test_preview_promotion_suggests_same_class_cohort(
 ):
     """Test preview suggests cohort in same academic class."""
     source_year = await academic_year_factory(name="2024-25", code="2024-25")
-    dest_year = await academic_year_factory(name="2025-26", code="2025-26")
+    dest_year = await academic_year_factory(
+        name="2025-26",
+        code="2025-26",
+        start_date=date(2025, 6, 1),
+        end_date=date(2026, 5, 31),
+    )
 
     academic_class = await _create_academic_class(ctx.school_id, ctx.organization_id, app_session, "Grade 5", "G5")
     source_cohort = await cohort_factory(
@@ -697,7 +752,12 @@ async def test_execute_promotion_audit_logs_created(
     from app.modules.platform_.models import AuditLog
 
     source_year = await academic_year_factory(name="2024-25", code="2024-25")
-    dest_year = await academic_year_factory(name="2025-26", code="2025-26")
+    dest_year = await academic_year_factory(
+        name="2025-26",
+        code="2025-26",
+        start_date=date(2025, 6, 1),
+        end_date=date(2026, 5, 31),
+    )
 
     academic_class = await _create_academic_class(ctx.school_id, ctx.organization_id, app_session, "Grade 5", "G5")
     source_cohort = await cohort_factory(
@@ -771,7 +831,12 @@ async def test_execute_promotion_rollback_on_audit_failure(
     import app.modules.students.enrollments.service as enrollment_service
 
     source_year = await academic_year_factory(name="2024-25", code="2024-25")
-    dest_year = await academic_year_factory(name="2025-26", code="2025-26")
+    dest_year = await academic_year_factory(
+        name="2025-26",
+        code="2025-26",
+        start_date=date(2025, 6, 1),
+        end_date=date(2026, 5, 31),
+    )
 
     academic_class = await _create_academic_class(ctx.school_id, ctx.organization_id, app_session, "Grade 5", "G5")
     source_cohort = await cohort_factory(
@@ -829,7 +894,12 @@ async def test_preview_promotion_no_source_enrollment(
 ):
     """Test preview with student having no source enrollment."""
     source_year = await academic_year_factory(name="2024-25", code="2024-25")
-    dest_year = await academic_year_factory(name="2025-26", code="2025-26")
+    dest_year = await academic_year_factory(
+        name="2025-26",
+        code="2025-26",
+        start_date=date(2025, 6, 1),
+        end_date=date(2026, 5, 31),
+    )
 
     _ = await student_factory(admission_number="STU001", status=StudentStatus.ACTIVE)
     # No enrollment created

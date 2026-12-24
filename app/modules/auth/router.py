@@ -1,5 +1,12 @@
-"""Auth routes: public login/refresh/reset, authenticated logout/me/change."""
-from __future__ import annotations
+"""Auth routes: public login/refresh/reset, authenticated logout/me/change.
+
+Note: this module intentionally does not use `from __future__ import annotations`.
+The slowapi `@limiter.limit` decorator returns a wrapper whose `__globals__`
+point at slowapi, so string annotations on the decorated endpoints cannot be
+resolved by FastAPI/Pydantic (they become unresolved `ForwardRef`s and the body
+model is misread as a query parameter). Concrete annotations keep schema and
+request-body generation correct.
+"""
 
 from fastapi import APIRouter, Depends, Request, status
 from pydantic import BaseModel

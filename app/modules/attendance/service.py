@@ -8,6 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.context import RequestContext
 from app.core.errors import ConflictError, ForbiddenError, NotFoundError, StaleResourceError
+from app.modules.academic.academic_years.guards import (
+    ensure_year_accepts_new_records,
+    ensure_year_allows_changes,
+)
 from app.modules.attendance import repository
 from app.modules.attendance.enums import AttendanceSessionStatus, AttendanceStatus
 from app.modules.attendance.models import AttendanceRecord, AttendanceSession
@@ -60,6 +64,8 @@ async def create_session(
 ) -> AttendanceSession:
     if ctx.school_id is None:
         raise ForbiddenError("No school context set.")
+
+    await ensure_year_accepts_new_records(session, ctx.school_id, payload.academic_year_id)
 
     existing = await repository.get_session_for_cohort_date(
         session, payload.cohort_id, payload.session_date, ctx.school_id
@@ -117,6 +123,9 @@ async def update_session(
     session: AsyncSession, ctx: RequestContext, session_id: str, payload: AttendanceSessionUpdate
 ) -> AttendanceSession:
     attendance_session = await _get_owned_session(session, ctx, session_id)
+    await ensure_year_allows_changes(
+        session, ctx.school_id, attendance_session.academic_year_id
+    )
 
     if attendance_session.status != AttendanceSessionStatus.DRAFT.value:
         raise ForbiddenError(
@@ -150,6 +159,9 @@ async def delete_session(
     session: AsyncSession, ctx: RequestContext, session_id: str, version: int
 ) -> None:
     attendance_session = await _get_owned_session(session, ctx, session_id)
+    await ensure_year_allows_changes(
+        session, ctx.school_id, attendance_session.academic_year_id
+    )
 
     if attendance_session.status != AttendanceSessionStatus.DRAFT.value:
         raise ForbiddenError(
@@ -178,6 +190,9 @@ async def submit_session(
     session: AsyncSession, ctx: RequestContext, session_id: str, version: int
 ) -> AttendanceSession:
     attendance_session = await _get_owned_session(session, ctx, session_id)
+    await ensure_year_allows_changes(
+        session, ctx.school_id, attendance_session.academic_year_id
+    )
 
     if attendance_session.status != AttendanceSessionStatus.DRAFT.value:
         raise ConflictError(
@@ -227,6 +242,9 @@ async def amend_session(
     session: AsyncSession, ctx: RequestContext, session_id: str, version: int
 ) -> AttendanceSession:
     attendance_session = await _get_owned_session(session, ctx, session_id)
+    await ensure_year_allows_changes(
+        session, ctx.school_id, attendance_session.academic_year_id
+    )
 
     if attendance_session.status not in (
         AttendanceSessionStatus.SUBMITTED.value,
@@ -271,6 +289,9 @@ async def update_record(
     parent_session = await repository.get_session_by_id(session, record.session_id, ctx.school_id)
     if parent_session is None:
         raise NotFoundError("The attendance session was not found.", code="ATTENDANCE_SESSION_NOT_FOUND")
+    await ensure_year_allows_changes(
+        session, ctx.school_id, parent_session.academic_year_id
+    )
 
     if parent_session.status == AttendanceSessionStatus.SUBMITTED.value:
         raise ForbiddenError(
@@ -304,6 +325,9 @@ async def bulk_update_records(
         raise ForbiddenError("No school context set.")
 
     attendance_session = await _get_owned_session(session, ctx, session_id)
+    await ensure_year_allows_changes(
+        session, ctx.school_id, attendance_session.academic_year_id
+    )
 
     if attendance_session.status == AttendanceSessionStatus.SUBMITTED.value:
         raise ForbiddenError(

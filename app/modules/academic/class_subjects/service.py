@@ -7,6 +7,10 @@ from app.core.context import RequestContext
 from app.core.errors import ConflictError, InvalidRequestError, NotFoundError
 from app.modules.academic.academic_classes import repository as classes_repository
 from app.modules.academic.academic_years import repository as years_repository
+from app.modules.academic.academic_years.guards import (
+    ensure_year_accepts_new_records,
+    ensure_year_allows_changes,
+)
 from app.modules.academic.class_subjects import repository
 from app.modules.academic.class_subjects.schemas import ClassSubjectCreate
 from app.modules.academic.models import ClassSubject
@@ -26,8 +30,12 @@ async def create(session: AsyncSession, ctx: RequestContext, data: ClassSubjectC
     if not await subjects_repository.get_by_id(session, ctx.school_id, data.subject_id):
         raise NotFoundError("The subject was not found.", code="SUBJECT_NOT_FOUND")
 
-    if not await years_repository.get_by_id(session, ctx.school_id, data.effective_from_year_id):
+    effective_year = await years_repository.get_by_id(
+        session, ctx.school_id, data.effective_from_year_id
+    )
+    if effective_year is None:
         raise NotFoundError("The academic year was not found.", code="ACADEMIC_YEAR_NOT_FOUND")
+    await ensure_year_accepts_new_records(session, ctx.school_id, effective_year.id)
 
     if await repository.get_existing(session, ctx.school_id, data.academic_class_id, data.subject_id):
         raise ConflictError(
@@ -56,6 +64,10 @@ async def create(session: AsyncSession, ctx: RequestContext, data: ClassSubjectC
 
 
 async def delete(session: AsyncSession, ctx: RequestContext, class_subject: ClassSubject) -> None:
+    if ctx.school_id is not None:
+        await ensure_year_allows_changes(
+            session, ctx.school_id, class_subject.effective_from_year_id
+        )
     before = snapshot(class_subject, _SNAPSHOT_FIELDS)
     await session.delete(class_subject)
     await session.flush()
