@@ -21,6 +21,7 @@ from app.modules.announcements import models as _announcements_models  # noqa: F
 from app.modules.attendance import models as _attendance_models  # noqa: F401
 from app.modules.auth import models as _auth_models  # noqa: F401
 from app.modules.bulk_import import models as _bulk_import_models  # noqa: F401
+from app.modules.calendar import models as _calendar_models  # noqa: F401
 from app.modules.iam import models as _iam_models  # noqa: F401
 from app.modules.people import models as _people_models  # noqa: F401
 from app.modules.platform_ import models as _platform_models  # noqa: F401

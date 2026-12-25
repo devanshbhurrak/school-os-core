@@ -13,6 +13,12 @@ from app.modules.announcements.router import router as announcements_router
 from app.modules.attendance.router import router as attendance_router
 from app.modules.auth.router import router as auth_router
 from app.modules.bulk_import.router import router as bulk_import_router
+from app.modules.calendar.router import (
+    calendars_router,
+    days_router,
+    events_router,
+    exceptions_router,
+)
 from app.modules.documents.router import router as documents_router
 from app.modules.iam.memberships.router import router as memberships_router
 from app.modules.iam.organizations.router import router as organizations_router
@@ -66,6 +72,10 @@ api_router.include_router(announcements_router)
 api_router.include_router(teachers_router)
 api_router.include_router(timetables_router)
 api_router.include_router(attendance_router)
+api_router.include_router(calendars_router)
+api_router.include_router(exceptions_router)
+api_router.include_router(events_router)
+api_router.include_router(days_router)
 api_router.include_router(bulk_import_router)
 api_router.include_router(notifications_router)
 api_router.include_router(documents_router)

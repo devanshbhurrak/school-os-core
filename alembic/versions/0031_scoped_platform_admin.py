@@ -9,6 +9,7 @@ schools, roles and memberships, keyed to `app.current_platform_catalog`.
 from __future__ import annotations
 
 from alembic import op
+from sqlalchemy import text
 from app.db.rls import (
     GUC_ORG_ID,
     GUC_SCHOOL_ID,
@@ -55,6 +56,17 @@ def _create_policy(table: str, predicate: str) -> None:
     )
 
 
+def _existing(tables: tuple[str, ...]) -> list[str]:
+    """Only touch tables that exist at this revision (later migrations add more)."""
+    bind = op.get_bind()
+    return [
+        table
+        for table in tables
+        if bind.execute(text("SELECT to_regclass(:t)"), {"t": f"public.{table}"}).scalar()
+        is not None
+    ]
+
+
 def upgrade() -> None:
     for table in SELF_ORG_TABLES:
         for statement in self_org_policy_sql(table, fail_closed=True):
@@ -64,7 +76,7 @@ def upgrade() -> None:
             table, allow_null_org=(table == "roles"), fail_closed=True
         ):
             op.execute(statement)
-    for table in SCHOOL_SCOPED_TABLES:
+    for table in _existing(SCHOOL_SCOPED_TABLES):
         for statement in school_scoped_policy_sql(table, fail_closed=True):
             op.execute(statement)
     for table in PLATFORM_CATALOG_TABLES:
@@ -93,7 +105,7 @@ def downgrade() -> None:
         else:
             predicate = f"(({org_ctx} <> '' AND organization_id::text = {org_ctx}) OR ({admin}))"
         _create_policy(table, predicate)
-    for table in SCHOOL_SCOPED_TABLES:
+    for table in _existing(SCHOOL_SCOPED_TABLES):
         _create_policy(table, f"(({school_ctx} <> '' AND school_id::text = {school_ctx}) OR ({admin}))")
     op.execute(f"DROP POLICY IF EXISTS memberships_{MEMBERSHIP_SELF_POLICY} ON memberships;")
     op.execute(

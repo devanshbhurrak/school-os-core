@@ -4,7 +4,17 @@ from __future__ import annotations
 from datetime import date, datetime, time
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Date, DateTime, ForeignKey, String, Text, Time, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    String,
+    Text,
+    Time,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -43,6 +53,10 @@ class AttendanceSession(PKMixin, TimestampMixin, VersionMixin, ActorMixin, Base)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     submitted_by_id: Mapped[str | None] = mapped_column(ULIDType, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_exceptional: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    exceptional_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
     records: Mapped[list[AttendanceRecord]] = relationship(
         "AttendanceRecord", back_populates="session", lazy="raise"

@@ -8,6 +8,7 @@ Platform admin access is explicit via `app.current_is_platform_admin`.
 from __future__ import annotations
 
 from alembic import op
+from sqlalchemy import text
 from app.db.rls import (
     GUC_IS_PLATFORM_ADMIN,
     GUC_ORG_ID,
@@ -66,14 +67,25 @@ def _create_self_membership_policy() -> None:
     )
 
 
+def _existing(tables: tuple[str, ...]) -> list[str]:
+    """Only touch tables that exist at this revision (later migrations add more)."""
+    bind = op.get_bind()
+    return [
+        table
+        for table in tables
+        if bind.execute(text("SELECT to_regclass(:t)"), {"t": f"public.{table}"}).scalar()
+        is not None
+    ]
+
+
 def upgrade() -> None:
     school_ctx = _school_ctx()
     org_ctx = _org_ctx()
     admin = _is_admin()
 
-    for table in SELF_ORG_TABLES:
+    for table in _existing(SELF_ORG_TABLES):
         _create_policy(table, f"(({org_ctx} <> '' AND id::text = {org_ctx}) OR ({admin}))")
-    for table in ORG_SCOPED_TABLES:
+    for table in _existing(ORG_SCOPED_TABLES):
         if table == "roles":
             predicate = (
                 f"(({org_ctx} <> '' AND (organization_id IS NULL OR organization_id::text = {org_ctx})) "
@@ -82,7 +94,7 @@ def upgrade() -> None:
         else:
             predicate = f"(({org_ctx} <> '' AND organization_id::text = {org_ctx}) OR ({admin}))"
         _create_policy(table, predicate)
-    for table in SCHOOL_SCOPED_TABLES:
+    for table in _existing(SCHOOL_SCOPED_TABLES):
         _create_policy(table, f"(({school_ctx} <> '' AND school_id::text = {school_ctx}) OR ({admin}))")
 
     _create_self_membership_policy()
@@ -91,14 +103,14 @@ def upgrade() -> None:
 def downgrade() -> None:
     school_ctx = _school_ctx()
     org_ctx = _org_ctx()
-    for table in SELF_ORG_TABLES:
+    for table in _existing(SELF_ORG_TABLES):
         _create_policy(table, f"(id::text = {org_ctx} OR {org_ctx} = '')")
-    for table in ORG_SCOPED_TABLES:
+    for table in _existing(ORG_SCOPED_TABLES):
         if table == "roles":
             predicate = f"(organization_id IS NULL OR organization_id::text = {org_ctx} OR {org_ctx} = '')"
         else:
             predicate = f"(organization_id::text = {org_ctx} OR {org_ctx} = '')"
         _create_policy(table, predicate)
-    for table in SCHOOL_SCOPED_TABLES:
+    for table in _existing(SCHOOL_SCOPED_TABLES):
         _create_policy(table, f"(school_id::text = {school_ctx} OR {school_ctx} = '')")
     op.execute(f"DROP POLICY IF EXISTS memberships_{MEMBERSHIP_SELF_POLICY} ON memberships;")

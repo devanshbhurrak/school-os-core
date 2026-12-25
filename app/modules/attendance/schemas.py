@@ -13,6 +13,7 @@ class AttendanceSessionCreate(BaseModel):
     academic_year_id: str
     session_date: date
     notes: str | None = None
+    exceptional_reason: str | None = Field(default=None, max_length=500)
 
 
 class AttendanceSessionUpdate(BaseModel):
@@ -33,6 +34,8 @@ class AttendanceSessionRead(BaseModel):
     submitted_at: datetime | None
     submitted_by_id: str | None
     notes: str | None
+    is_exceptional: bool = False
+    exceptional_reason: str | None = None
     version: int
     created_at: datetime
     updated_at: datetime

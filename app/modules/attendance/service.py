@@ -7,7 +7,13 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.context import RequestContext
-from app.core.errors import ConflictError, ForbiddenError, NotFoundError, StaleResourceError
+from app.core.errors import (
+    ConflictError,
+    ForbiddenError,
+    InvalidRequestError,
+    NotFoundError,
+    StaleResourceError,
+)
 from app.modules.academic.academic_years.guards import (
     ensure_year_accepts_new_records,
     ensure_year_allows_changes,
@@ -15,17 +21,28 @@ from app.modules.academic.academic_years.guards import (
 from app.modules.attendance import repository
 from app.modules.attendance.enums import AttendanceSessionStatus, AttendanceStatus
 from app.modules.attendance.models import AttendanceRecord, AttendanceSession
+from app.modules.attendance.permissions import SESSION_EXCEPTIONAL
 from app.modules.attendance.schemas import (
     AttendanceRecordUpdate,
     AttendanceSessionCreate,
     AttendanceSessionUpdate,
     BulkRecordUpdate,
 )
+from app.modules.calendar import repository as calendar_repository
+from app.modules.calendar import resolver as calendar_resolver
 from app.modules.platform_.audit.service import audit, snapshot
 from app.modules.students.enums import EnrollmentStatus
 from app.modules.students.models import StudentEnrollment
 
-_SESSION_FIELDS = ["cohort_id", "academic_year_id", "session_date", "status", "notes"]
+_SESSION_FIELDS = [
+    "cohort_id",
+    "academic_year_id",
+    "session_date",
+    "status",
+    "notes",
+    "is_exceptional",
+    "exceptional_reason",
+]
 _RECORD_FIELDS = ["status", "arrived_at", "notes"]
 
 
@@ -65,7 +82,54 @@ async def create_session(
     if ctx.school_id is None:
         raise ForbiddenError("No school context set.")
 
-    await ensure_year_accepts_new_records(session, ctx.school_id, payload.academic_year_id)
+    # Serialize with calendar writes and year closure: take the per-school
+    # advisory lock first, then the academic-year share lock.
+    await calendar_repository.lock_school_calendar_writes(session, ctx.school_id)
+    year = await ensure_year_accepts_new_records(session, ctx.school_id, payload.academic_year_id)
+    if year is None:
+        raise NotFoundError(
+            "The academic year was not found.", code="ACADEMIC_YEAR_NOT_FOUND"
+        )
+    if payload.session_date < year.start_date or payload.session_date > year.end_date:
+        raise InvalidRequestError(
+            "The attendance date must fall within the academic year date range.",
+            code="ATTENDANCE_DATE_OUTSIDE_ACADEMIC_YEAR",
+            details={
+                "session_date": str(payload.session_date),
+                "academic_year_start": str(year.start_date),
+                "academic_year_end": str(year.end_date),
+            },
+        )
+
+    day = await calendar_resolver.resolve_date(
+        session, ctx.school_id, payload.academic_year_id, payload.session_date
+    )
+    is_exceptional = False
+    exceptional_reason = (payload.exceptional_reason or "").strip() or None
+    if not day.is_working_day:
+        if exceptional_reason is None:
+            raise ConflictError(
+                f"{payload.session_date} is a non-working day "
+                f"({day.exception_name or 'calendar non-working day'}). "
+                "Attendance needs an authorized exception with a reason.",
+                code="ATTENDANCE_DATE_NON_WORKING",
+                details={
+                    "session_date": str(payload.session_date),
+                    "classification": day.classification.value,
+                    "calendar_source": day.source.value,
+                    "exception_type": day.exception_type,
+                    "exception_name": day.exception_name,
+                },
+            )
+        if SESSION_EXCEPTIONAL.code not in ctx.permissions:
+            raise ForbiddenError(
+                "You do not have permission to take attendance on a non-working day.",
+                code="ATTENDANCE_EXCEPTIONAL_PERMISSION_REQUIRED",
+            )
+        is_exceptional = True
+    if not is_exceptional:
+        # Only an authorized non-working-day session carries an exception reason.
+        exceptional_reason = None
 
     existing = await repository.get_session_for_cohort_date(
         session, payload.cohort_id, payload.session_date, ctx.school_id
@@ -84,6 +148,8 @@ async def create_session(
         academic_year_id=payload.academic_year_id,
         session_date=payload.session_date,
         notes=payload.notes,
+        is_exceptional=is_exceptional,
+        exceptional_reason=exceptional_reason,
         created_by_id=ctx.user_id,
         updated_by_id=ctx.user_id,
     )
@@ -110,10 +176,17 @@ async def create_session(
 
     await audit(
         session, ctx,
-        action="ATTENDANCE_SESSION_CREATED",
+        action=(
+            "ATTENDANCE_EXCEPTIONAL_SESSION_CREATED"
+            if is_exceptional
+            else "ATTENDANCE_SESSION_CREATED"
+        ),
         entity_type="attendance_session",
         entity_id=attendance_session.id,
-        summary=f"Attendance session created for cohort {payload.cohort_id} on {payload.session_date}",
+        summary=(
+            f"Attendance session created for cohort {payload.cohort_id} on {payload.session_date}"
+            + (f" (authorized non-working-day exception: {exceptional_reason})" if is_exceptional else "")
+        ),
         after=_session_snapshot(attendance_session),
     )
     return attendance_session

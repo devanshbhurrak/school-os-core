@@ -12,7 +12,7 @@ def _migration_actions() -> tuple[str, ...]:
         Path(__file__).resolve().parents[2]
         / "alembic"
         / "versions"
-        / "0032_academic_year_lifecycle.py"
+        / "0034_school_calendar.py"
     )
     tree = ast.parse(path.read_text(encoding="utf-8"))
     for node in tree.body:
