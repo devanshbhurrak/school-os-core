@@ -20,18 +20,23 @@ from app.modules.calendar.router import (
     exceptions_router,
 )
 from app.modules.documents.router import router as documents_router
+from app.modules.hr.router import router as hr_router
 from app.modules.iam.memberships.router import router as memberships_router
 from app.modules.iam.organizations.router import router as organizations_router
 from app.modules.iam.roles.router import router as roles_router
 from app.modules.iam.schools.router import router as schools_router
 from app.modules.iam.users.router import router as users_router
 from app.modules.notifications.router import router as notifications_router
+from app.modules.operations.router import router as operations_router
 from app.modules.parents.router import parents_router, student_parents_router
 from app.modules.people.addresses.router import router as addresses_router
 from app.modules.people.contacts.router import router as contacts_router
 from app.modules.people.persons.router import router as persons_router
 from app.modules.platform_.audit.router import router as audit_logs_router
+from app.modules.platform_.communication.router import router as communication_router
 from app.modules.platform_.feature_flags.router import router as feature_flags_router
+from app.modules.platform_.hr.router import router as platform_hr_router
+from app.modules.platform_.operations.router import router as platform_operations_router
 from app.modules.platform_.outbox.router import router as outbox_router
 from app.modules.platform_.stats.router import router as platform_stats_router
 from app.modules.reports.router import router as reports_router
@@ -49,6 +54,9 @@ api_router.include_router(auth_router)
 api_router.include_router(audit_logs_router)
 api_router.include_router(platform_stats_router)
 api_router.include_router(outbox_router)
+api_router.include_router(communication_router)
+api_router.include_router(platform_hr_router)
+api_router.include_router(platform_operations_router)
 api_router.include_router(feature_flags_router)
 api_router.include_router(organizations_router)
 api_router.include_router(schools_router)
@@ -79,6 +87,8 @@ api_router.include_router(days_router)
 api_router.include_router(bulk_import_router)
 api_router.include_router(notifications_router)
 api_router.include_router(documents_router)
+api_router.include_router(hr_router)
+api_router.include_router(operations_router)
 api_router.include_router(reports_router)
 api_router.include_router(parents_router)
 api_router.include_router(student_parents_router)

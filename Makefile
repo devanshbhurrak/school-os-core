@@ -1,4 +1,4 @@
-.PHONY: install dev worker test test-unit test-int migrate downgrade sync-perms sync-roles bootstrap check-rls lint format
+.PHONY: install dev worker worker-once delivery-worker delivery-worker-once test test-unit test-int migrate downgrade sync-perms sync-roles bootstrap check-rls lint format
 
 install:
 	python -m venv .venv
@@ -13,6 +13,12 @@ worker:
 
 worker-once:
 	.venv/Scripts/python -m app.workers.outbox_dispatcher --once
+
+delivery-worker:
+	.venv/Scripts/python -m app.workers.delivery_worker
+
+delivery-worker-once:
+	.venv/Scripts/python -m app.workers.delivery_worker --once
 
 test:
 	.venv/Scripts/python -m pytest

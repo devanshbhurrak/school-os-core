@@ -84,36 +84,88 @@ async def handle_announcement_published(
         logger.warning("announcement_event_missing_tenant", extra={"event_id": envelope.get("event_id")})
         return 0
 
-    targets: list[dict[str, Any]] = payload.get("targets") or []
-    role_targets = {
-        str(t.get("target_id")).upper()
-        for t in targets
-        if str(t.get("target_type")).upper() == "ROLE" and t.get("target_id")
-    }
-    if role_targets:
-        user_ids = await _user_ids_with_role_codes(session, org_id, school_id, role_targets)
-    else:
-        # SCHOOL/CLASS/COHORT/untargeted → all active school members.
-        user_ids = await _active_user_ids_in_school(session, org_id, school_id)
+    from app.modules.announcements.audience import (
+        recipient_user_ids,
+        resolve_recipient_ids,
+    )
+
+    announcement_id = payload.get("announcement_id") or envelope.get("entity_id")
+    if not announcement_id:
+        logger.warning(
+            "announcement_event_missing_id", extra={"event_id": envelope.get("event_id")}
+        )
+        return 0
+
+    # Prefer the immutable recipient snapshot captured at publication. Only
+    # fall back to live resolution for legacy events without a snapshot.
+    user_ids = await recipient_user_ids(session, str(announcement_id))
+    if not user_ids:
+        user_ids = await resolve_recipient_ids(
+            session,
+            organization_id=org_id,
+            school_id=school_id,
+            targets=payload.get("targets") or [],
+        )
 
     title = str(payload.get("title") or "New announcement")
-    announcement_id = payload.get("announcement_id")
-    for user_id in user_ids:
-        await channels.broadcast(
-            session,
-            ChannelMessage(
-                user_id=user_id,
-                organization_id=org_id,
-                school_id=school_id,
-                type="ANNOUNCEMENT",
-                title=title,
-                body=f"Priority: {payload.get('priority', 'NORMAL')}",
-                entity_type="announcement",
-                entity_id=announcement_id,
-                dedupe_key=f"ANNOUNCEMENT_PUBLISHED:{envelope.get('event_id')}:{user_id}",
-            ),
-        )
+    priority = str(payload.get("priority") or "NORMAL")
+    body = (
+        "Urgent announcement from your school."
+        if priority == "URGENT"
+        else "New announcement from your school."
+    )
+    event_id = envelope.get("event_id")
+    for start in range(0, len(user_ids), 500):
+        for user_id in user_ids[start:start + 500]:
+            await channels.broadcast(
+                session,
+                ChannelMessage(
+                    user_id=user_id,
+                    organization_id=org_id,
+                    school_id=school_id,
+                    type="ANNOUNCEMENT",
+                    title=title,
+                    body=body,
+                    entity_type="announcement",
+                    entity_id=announcement_id,
+                    dedupe_key=f"ANNOUNCEMENT_PUBLISHED:{event_id}:{user_id}",
+                ),
+            )
     return len(user_ids)
+
+
+async def handle_announcement_scheduled(
+    session: AsyncSession,
+    payload: dict[str, Any],
+    channels: ChannelRegistry,
+    envelope: dict[str, Any],
+) -> int:
+    from app.modules.announcements import service as announcements_service
+
+    announcement_id = payload.get("announcement_id") or envelope.get("entity_id")
+    if not announcement_id:
+        return 0
+    published = await announcements_service.publish_scheduled_from_event(
+        session, str(announcement_id), payload, envelope
+    )
+    return 1 if published else 0
+
+
+async def handle_announcement_expiry(
+    session: AsyncSession,
+    payload: dict[str, Any],
+    channels: ChannelRegistry,
+    envelope: dict[str, Any],
+) -> int:
+    from app.modules.announcements import service as announcements_service
+
+    announcement_id = payload.get("announcement_id") or envelope.get("entity_id")
+    if not announcement_id:
+        return 0
+    expired = await announcements_service.expire_from_event(
+        session, str(announcement_id), payload, envelope
+    )
+    return 1 if expired else 0
 
 
 async def handle_attendance_submitted(
@@ -191,5 +243,7 @@ async def handle_attendance_submitted(
 
 HANDLERS: dict[str, Handler] = {
     "ANNOUNCEMENT_PUBLISHED": handle_announcement_published,
+    "ANNOUNCEMENT_SCHEDULED": handle_announcement_scheduled,
+    "ANNOUNCEMENT_EXPIRY": handle_announcement_expiry,
     "ATTENDANCE_SUBMITTED": handle_attendance_submitted,
 }

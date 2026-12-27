@@ -8,9 +8,15 @@ from app.core.context import RequestContext
 from app.core.pagination import CursorPage
 from app.db.session import SessionDep
 from app.modules.notifications import service
-from app.modules.notifications.permissions import P_NOTIFICATION_LIST, P_NOTIFICATION_UPDATE
+from app.modules.notifications.permissions import (
+    P_NOTIFICATION_LIST,
+    P_NOTIFICATION_PREFERENCE,
+    P_NOTIFICATION_UPDATE,
+)
 from app.modules.notifications.schemas import (
     NotificationListParams,
+    NotificationPreferencesResponse,
+    NotificationPreferencesUpdate,
     NotificationRead,
     UnreadCountResponse,
 )
@@ -31,6 +37,23 @@ async def list_notifications(
     page = await service.list_notifications(session, ctx, params)
     page.items = [NotificationRead.model_validate(n) for n in page.items]
     return page
+
+
+@router.get("/preferences", response_model=NotificationPreferencesResponse)
+async def get_preferences(
+    ctx: RequestContext = Depends(require(P_NOTIFICATION_PREFERENCE)),
+    session: SessionDep = None,
+):
+    return await service.get_preferences(session, ctx)
+
+
+@router.put("/preferences", response_model=NotificationPreferencesResponse)
+async def update_preferences(
+    data: NotificationPreferencesUpdate,
+    ctx: RequestContext = Depends(require(P_NOTIFICATION_PREFERENCE)),
+    session: SessionDep = None,
+):
+    return await service.update_preferences(session, ctx, data)
 
 
 @router.post("/read-all")

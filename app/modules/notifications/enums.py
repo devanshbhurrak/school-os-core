@@ -6,3 +6,19 @@ class NotificationType(StrEnum):
     ATTENDANCE = "ATTENDANCE"
     ENROLLMENT = "ENROLLMENT"
     SYSTEM = "SYSTEM"
+
+
+class NotificationChannel(StrEnum):
+    INAPP = "INAPP"
+    EMAIL = "EMAIL"
+    SMS = "SMS"
+
+
+class DeliveryStatus(StrEnum):
+    PENDING = "PENDING"
+    PROCESSING = "PROCESSING"
+    SENT = "SENT"
+    RETRYING = "RETRYING"
+    FAILED = "FAILED"
+    SKIPPED = "SKIPPED"
+    DEAD_LETTERED = "DEAD_LETTERED"

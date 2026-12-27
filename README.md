@@ -5,7 +5,8 @@ foundation: modular-monolith FastAPI service, identity + access management, and
 PostgreSQL row-level security.
 
 See the workspace root `ARCHITECTURE.md` and `implementation_plan.md` for the
-design decisions and rationale.
+design decisions and rationale. Feature notes: `docs/CALENDAR.md`,
+`docs/COMMUNICATION.md`, `docs/HR.md`, `docs/Operations.md`.
 
 ## Quick start
 
@@ -18,6 +19,8 @@ make sync-perms           # sync code-declared permissions -> DB
 make sync-roles           # seed system roles
 make bootstrap            # create a demo org/school/admin
 make dev                  # uvicorn on http://localhost:8000
+make worker               # outbox dispatcher (schedules, expiry, notifications)
+make delivery-worker      # email/SMS delivery worker (separate process)
 ```
 
 API docs at `http://localhost:8000/docs`.
@@ -38,7 +41,7 @@ make test-int             # RLS + tenant isolation + auth + IAM
 app/
 ├── core/          config, errors, context, security, permissions, authz, pagination
 ├── db/            base + mixins, session, RLS, types, repository helpers
-├── modules/       iam · people · auth · platform_ (audit, outbox)
+├── modules/       iam · people · auth · academics · students · attendance · calendar · announcements · notifications · documents · hr · platform_ (audit, outbox)
 ├── api/v1/        router aggregation (only shared file touched per module)
 alembic/           migrations, run as the BYPASSRLS migrator role
 scripts/           sync-permissions · sync-roles · bootstrap · check-rls

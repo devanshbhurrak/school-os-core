@@ -9,6 +9,7 @@ class AnnouncementPriority(StrEnum):
 
 class AnnouncementStatus(StrEnum):
     DRAFT = "DRAFT"
+    SCHEDULED = "SCHEDULED"
     PUBLISHED = "PUBLISHED"
     EXPIRED = "EXPIRED"
     ARCHIVED = "ARCHIVED"
@@ -24,3 +25,4 @@ class AnnouncementTargetType(StrEnum):
     CLASS = "CLASS"
     COHORT = "COHORT"
     ROLE = "ROLE"
+    STUDENT = "STUDENT"

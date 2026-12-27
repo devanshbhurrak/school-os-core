@@ -113,6 +113,8 @@ async def _process_event(session: AsyncSession, event: OutboxEvent) -> None:
         "school_id": event.school_id,
         "entity_type": event.entity_type,
         "entity_id": event.entity_id,
+        "actor_user_id": getattr(event, "actor_user_id", None),
+        "request_id": getattr(event, "request_id", None),
     }
     try:
         recipients = await handler(session, dict(event.payload or {}), default_registry, envelope)

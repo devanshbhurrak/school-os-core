@@ -12,7 +12,7 @@ def _migration_actions() -> tuple[str, ...]:
         Path(__file__).resolve().parents[2]
         / "alembic"
         / "versions"
-        / "0034_school_calendar.py"
+        / "0037_school_operations.py"
     )
     tree = ast.parse(path.read_text(encoding="utf-8"))
     for node in tree.body:
@@ -20,7 +20,7 @@ def _migration_actions() -> tuple[str, ...]:
             isinstance(target, ast.Name) and target.id == "ACTIONS" for target in node.targets
         ):
             return ast.literal_eval(node.value)
-    raise AssertionError("ACTIONS not found in migration 0032")
+    raise AssertionError("ACTIONS not found in migration 0037")
 
 
 def test_audit_action_enum_matches_migration_constraint() -> None:

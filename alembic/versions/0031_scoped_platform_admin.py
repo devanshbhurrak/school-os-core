@@ -68,10 +68,10 @@ def _existing(tables: tuple[str, ...]) -> list[str]:
 
 
 def upgrade() -> None:
-    for table in SELF_ORG_TABLES:
+    for table in _existing(SELF_ORG_TABLES):
         for statement in self_org_policy_sql(table, fail_closed=True):
             op.execute(statement)
-    for table in ORG_SCOPED_TABLES:
+    for table in _existing(ORG_SCOPED_TABLES):
         for statement in org_scoped_policy_sql(
             table, allow_null_org=(table == "roles"), fail_closed=True
         ):
@@ -94,9 +94,9 @@ def downgrade() -> None:
     org_ctx = _org_ctx()
     admin = _legacy_admin()
 
-    for table in SELF_ORG_TABLES:
+    for table in _existing(SELF_ORG_TABLES):
         _create_policy(table, f"(({org_ctx} <> '' AND id::text = {org_ctx}) OR ({admin}))")
-    for table in ORG_SCOPED_TABLES:
+    for table in _existing(ORG_SCOPED_TABLES):
         if table == "roles":
             predicate = (
                 f"(({org_ctx} <> '' AND (organization_id IS NULL OR organization_id::text = {org_ctx})) "

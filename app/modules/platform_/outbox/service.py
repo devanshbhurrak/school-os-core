@@ -12,6 +12,7 @@ TODO (Phase 3 Async Infrastructure):
 """
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,6 +32,7 @@ async def publish(
     entity_type: str | None = None,
     entity_id: str | None = None,
     version: int = 1,
+    next_attempt_at: datetime | None = None,
 ) -> None:
     """Enqueue an event. No commit — it is part of the caller's transaction."""
     event = OutboxEvent(
@@ -47,5 +49,6 @@ async def publish(
         entity_type=entity_type,
         entity_id=entity_id,
         request_id=ctx.request_id if ctx else None,
+        next_attempt_at=next_attempt_at,
     )
     session.add(event)

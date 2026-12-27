@@ -10,6 +10,7 @@ from app.core.config import get_settings
 from app.core.context import RequestContext
 from app.core.errors import (
     FileTooLargeError,
+    ForbiddenError,
     InvalidRequestError,
     NotFoundError,
     RequestTimeoutError,
@@ -61,6 +62,40 @@ async def request_upload(
             f"MIME type {payload.mime_type!r} is not allowed."
         )
 
+    if payload.entity_type == "ANNOUNCEMENT":
+        from sqlalchemy import select as _select
+
+        from app.modules.announcements.models import Announcement
+
+        exists = await session.scalar(
+            _select(Announcement.id).where(
+                Announcement.id == payload.entity_id,
+                Announcement.school_id == ctx.school_id,
+                Announcement.organization_id == ctx.organization_id,
+                Announcement.deleted_at.is_(None),
+            )
+        )
+        if exists is None:
+            raise NotFoundError(
+                "The announcement was not found.", code="ANNOUNCEMENT_NOT_FOUND"
+            )
+        if not ctx.has_permission("announcements.announcement.update"):
+            raise ForbiddenError(
+                "You do not have permission to attach files to this announcement."
+            )
+
+    if payload.entity_type == "EMPLOYEE":
+        from app.modules.hr.employees.documents import authorize_employee_entity
+        from app.modules.hr.permissions import P_EMPLOYEE_DOCUMENT_CREATE
+
+        await authorize_employee_entity(
+            session,
+            ctx,
+            payload.entity_id,
+            P_EMPLOYEE_DOCUMENT_CREATE,
+            allow_archived=False,
+        )
+
     doc_id = gen_ulid()
     storage_key = (
         f"{ctx.organization_id}/{ctx.school_id}/{payload.entity_type}"
@@ -92,6 +127,15 @@ async def request_upload(
         summary=f"Upload requested for {payload.original_filename!r}",
         after=_document_snapshot(doc),
     )
+    if payload.entity_type == "EMPLOYEE":
+        await audit(
+            session, ctx,
+            action="EMPLOYEE_DOCUMENT_UPLOAD_REQUESTED",
+            entity_type="employee",
+            entity_id=payload.entity_id,
+            summary="Employee document upload requested",
+            after={"document_id": doc.id, "document_type": doc.document_type},
+        )
 
     return DocumentUploadResponse(id=doc.id, upload_url=upload_url, storage_key=storage_key)
 
@@ -103,6 +147,14 @@ async def confirm_upload(session: AsyncSession, ctx: RequestContext, document_id
     doc = await repository.get_by_id(session, ctx.school_id, document_id, organization_id=ctx.organization_id)
     if doc is None:
         raise NotFoundError("The document was not found.", code="DOCUMENT_NOT_FOUND")
+
+    if doc.entity_type == "EMPLOYEE":
+        from app.modules.hr.employees.documents import authorize_employee_entity
+        from app.modules.hr.permissions import P_EMPLOYEE_DOCUMENT_CREATE
+
+        await authorize_employee_entity(
+            session, ctx, doc.entity_id, P_EMPLOYEE_DOCUMENT_CREATE
+        )
 
     if doc.status != DocumentStatus.PENDING_UPLOAD.value:
         raise InvalidRequestError("Document is not pending upload.")
@@ -175,6 +227,15 @@ async def confirm_upload(session: AsyncSession, ctx: RequestContext, document_id
         before=before,
         after=_document_snapshot(doc),
     )
+    if doc.entity_type == "EMPLOYEE":
+        await audit(
+            session, ctx,
+            action="EMPLOYEE_DOCUMENT_CONFIRMED",
+            entity_type="employee",
+            entity_id=doc.entity_id,
+            summary="Employee document confirmed",
+            after={"document_id": doc.id, "document_type": doc.document_type},
+        )
     return doc
 
 
@@ -188,6 +249,24 @@ async def get_download_url(
     if doc is None:
         raise NotFoundError("The document was not found.", code="DOCUMENT_NOT_FOUND")
 
+    if doc.entity_type == "ANNOUNCEMENT":
+        from app.modules.announcements import repository as announcements_repo
+        from app.modules.announcements.audience import can_view_announcement
+
+        announcement = await announcements_repo.get_by_id(session, ctx.school_id, doc.entity_id)
+        if announcement is None or not await can_view_announcement(session, ctx, announcement):
+            raise NotFoundError(
+                "The document was not found.", code="DOCUMENT_NOT_FOUND"
+            )
+
+    if doc.entity_type == "EMPLOYEE":
+        from app.modules.hr.employees.documents import authorize_employee_entity
+        from app.modules.hr.permissions import P_EMPLOYEE_DOCUMENT_READ
+
+        await authorize_employee_entity(
+            session, ctx, doc.entity_id, P_EMPLOYEE_DOCUMENT_READ
+        )
+
     url = generate_download_url(doc.storage_key, doc.original_filename)
 
     await audit(
@@ -197,6 +276,15 @@ async def get_download_url(
         entity_id=doc.id,
         summary=f"Download URL generated for {doc.original_filename!r}",
     )
+    if doc.entity_type == "EMPLOYEE":
+        await audit(
+            session, ctx,
+            action="EMPLOYEE_DOCUMENT_DOWNLOADED",
+            entity_type="employee",
+            entity_id=doc.entity_id,
+            summary="Employee document download URL generated",
+            after={"document_id": doc.id, "document_type": doc.document_type},
+        )
 
     return DocumentDownloadResponse(download_url=url, filename=doc.original_filename)
 
@@ -207,7 +295,31 @@ async def list_documents(
     if ctx.school_id is None:
         from app.core.pagination import CursorPage as CP
         return CP(items=[], next_cursor=None, has_more=False)
-    return await repository.list_documents(session, ctx.school_id, params, organization_id=ctx.organization_id)
+    from app.modules.hr.permissions import P_EMPLOYEE_DOCUMENT_LIST
+
+    can_view_employee_docs = (
+        ctx.effective_scope_for(P_EMPLOYEE_DOCUMENT_LIST.code) is not None
+    )
+    if params.entity_type == "EMPLOYEE":
+        if not can_view_employee_docs:
+            raise ForbiddenError(
+                "Missing permission: hr.employee_document.list",
+                code="EMPLOYEE_DOCUMENT_FORBIDDEN",
+            )
+        if params.entity_id:
+            from app.modules.hr.employees.documents import authorize_employee_entity
+
+            await authorize_employee_entity(
+                session, ctx, params.entity_id, P_EMPLOYEE_DOCUMENT_LIST
+            )
+    exclude: tuple[str, ...] = () if can_view_employee_docs else ("EMPLOYEE",)
+    return await repository.list_documents(
+        session,
+        ctx.school_id,
+        params,
+        organization_id=ctx.organization_id,
+        exclude_entity_types=exclude,
+    )
 
 
 async def delete_document(
@@ -219,6 +331,14 @@ async def delete_document(
     doc = await repository.get_by_id(session, ctx.school_id, document_id, organization_id=ctx.organization_id)
     if doc is None:
         raise NotFoundError("The document was not found.", code="DOCUMENT_NOT_FOUND")
+
+    if doc.entity_type == "EMPLOYEE":
+        from app.modules.hr.employees.documents import authorize_employee_entity
+        from app.modules.hr.permissions import P_EMPLOYEE_DOCUMENT_DELETE
+
+        await authorize_employee_entity(
+            session, ctx, doc.entity_id, P_EMPLOYEE_DOCUMENT_DELETE
+        )
 
     before = _document_snapshot(doc)
     doc.status = DocumentStatus.DELETED.value
@@ -234,3 +354,12 @@ async def delete_document(
         summary=f"Document {doc.original_filename!r} deleted",
         before=before,
     )
+    if doc.entity_type == "EMPLOYEE":
+        await audit(
+            session, ctx,
+            action="EMPLOYEE_DOCUMENT_DELETED",
+            entity_type="employee",
+            entity_id=doc.entity_id,
+            summary="Employee document deleted",
+            before={"document_id": doc.id, "document_type": doc.document_type},
+        )

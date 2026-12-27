@@ -29,6 +29,8 @@ async def list_documents(
     school_id: str,
     params: DocumentListParams,
     organization_id: str | None = None,
+    *,
+    exclude_entity_types: tuple[str, ...] = (),
 ) -> CursorPage[Document]:
     stmt = select(Document).where(
         Document.school_id == school_id,
@@ -43,6 +45,8 @@ async def list_documents(
         stmt = stmt.where(Document.entity_id == params.entity_id)
     if params.document_type is not None:
         stmt = stmt.where(Document.document_type == params.document_type)
+    if exclude_entity_types:
+        stmt = stmt.where(Document.entity_type.notin_(exclude_entity_types))
 
     cursor_params = CursorParams(limit=params.limit, cursor=params.cursor)
     return await paginate_cursor(session, stmt, cursor_params, model=Document)

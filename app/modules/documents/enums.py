@@ -11,8 +11,10 @@ class DocumentStatus(StrEnum):
 class DocumentEntityType(StrEnum):
     STUDENT = "STUDENT"
     TEACHER = "TEACHER"
+    EMPLOYEE = "EMPLOYEE"
     PARENT = "PARENT"
     SCHOOL = "SCHOOL"
+    ANNOUNCEMENT = "ANNOUNCEMENT"
 
 
 class DocumentType(StrEnum):
@@ -20,6 +22,8 @@ class DocumentType(StrEnum):
     ID_PROOF = "ID_PROOF"
     BIRTH_CERTIFICATE = "BIRTH_CERTIFICATE"
     CERTIFICATE = "CERTIFICATE"
+    CONTRACT = "CONTRACT"
     TRANSCRIPT = "TRANSCRIPT"
     REPORT_CARD = "REPORT_CARD"
+    ATTACHMENT = "ATTACHMENT"
     OTHER = "OTHER"

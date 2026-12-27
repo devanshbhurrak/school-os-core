@@ -90,6 +90,25 @@ class Settings(BaseSettings):
     outbox_batch_size: int = 25
     outbox_max_attempts: int = 5
 
+    # --- Communication providers (Phase 5) ---------------------------------
+    # Provider-neutral HTTP adapters. Empty URL/key = channel not configured;
+    # the channel is skipped and no delivery rows are queued for it.
+    email_provider_url: str | None = None
+    email_provider_api_key: str = ""
+    email_from_address: str = "no-reply@school-os.invalid"
+    email_provider_timeout_seconds: float = 10.0
+    sms_provider_url: str | None = None
+    sms_provider_api_key: str = ""
+    sms_sender_id: str = "SCHOOLOS"
+    sms_provider_timeout_seconds: float = 10.0
+
+    # --- Delivery worker (Phase 5) -----------------------------------------
+    delivery_poll_interval_seconds: float = 5.0
+    delivery_batch_size: int = 25
+    delivery_max_attempts: int = 5
+    delivery_backoff_base_seconds: float = 30.0
+    delivery_lock_timeout_seconds: int = 300
+
     # --- Bootstrap ------------------------------------------------------
     bootstrap_org_code: str = "demo"
     bootstrap_org_name: str = "Demo Education Trust"
@@ -102,6 +121,14 @@ class Settings(BaseSettings):
         if self.environment != "development" and self.secret_key == "change-me-generate-a-random-64-byte-value":
             raise ValueError("SECRET_KEY must be changed from default in non-development environments")
         return self
+
+    @property
+    def email_provider_configured(self) -> bool:
+        return bool(self.email_provider_url and self.email_provider_api_key)
+
+    @property
+    def sms_provider_configured(self) -> bool:
+        return bool(self.sms_provider_url and self.sms_provider_api_key)
 
     @property
     def access_token_expire_seconds(self) -> int:

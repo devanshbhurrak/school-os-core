@@ -3,7 +3,9 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.modules.notifications.enums import NotificationChannel, NotificationType
 
 
 class NotificationRead(BaseModel):
@@ -32,3 +34,23 @@ class NotificationListParams(BaseModel):
 
 class UnreadCountResponse(BaseModel):
     count: int
+
+
+class NotificationPreferenceRead(BaseModel):
+    notification_type: NotificationType
+    channel: NotificationChannel
+    enabled: bool
+
+
+class NotificationPreferenceUpdateItem(BaseModel):
+    notification_type: NotificationType
+    channel: NotificationChannel
+    enabled: bool
+
+
+class NotificationPreferencesUpdate(BaseModel):
+    preferences: list[NotificationPreferenceUpdateItem] = Field(min_length=1)
+
+
+class NotificationPreferencesResponse(BaseModel):
+    preferences: list[NotificationPreferenceRead]

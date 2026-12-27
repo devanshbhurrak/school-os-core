@@ -4,11 +4,19 @@ from __future__ import annotations
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.context import RequestContext
-from app.core.errors import NotFoundError
+from app.core.errors import InvalidRequestError, NotFoundError
 from app.core.pagination import CursorPage
 from app.modules.notifications import repository
+from app.modules.notifications.enums import NotificationChannel, NotificationType
 from app.modules.notifications.models import Notification
-from app.modules.notifications.schemas import NotificationListParams, UnreadCountResponse
+from app.modules.notifications.schemas import (
+    NotificationListParams,
+    NotificationPreferenceRead,
+    NotificationPreferencesResponse,
+    NotificationPreferencesUpdate,
+    UnreadCountResponse,
+)
+from app.modules.platform_.audit.service import audit
 
 
 async def list_notifications(
@@ -35,6 +43,65 @@ async def get_unread_count(session: AsyncSession, ctx: RequestContext) -> Unread
     return UnreadCountResponse(count=count)
 
 
+def _default_enabled(channel: NotificationChannel) -> bool:
+    return channel == NotificationChannel.INAPP
+
+
+async def get_preferences(
+    session: AsyncSession, ctx: RequestContext
+) -> NotificationPreferencesResponse:
+    rows = await repository.list_preferences(session, ctx.user_id, ctx.organization_id)
+    stored = {(r.notification_type, r.channel): r.enabled for r in rows}
+    prefs: list[NotificationPreferenceRead] = []
+    for ntype in NotificationType:
+        for channel in NotificationChannel:
+            enabled = stored.get(
+                (ntype.value, channel.value), _default_enabled(channel)
+            )
+            prefs.append(NotificationPreferenceRead(
+                notification_type=ntype, channel=channel, enabled=enabled
+            ))
+    return NotificationPreferencesResponse(preferences=prefs)
+
+
+async def update_preferences(
+    session: AsyncSession,
+    ctx: RequestContext,
+    data: NotificationPreferencesUpdate,
+) -> NotificationPreferencesResponse:
+    if ctx.organization_id is None:
+        raise InvalidRequestError("No organization context is set for this request.")
+    for item in data.preferences:
+        await repository.upsert_preference(
+            session,
+            user_id=ctx.user_id,
+            org_id=ctx.organization_id,
+            notification_type=item.notification_type.value,
+            channel=item.channel.value,
+            enabled=item.enabled,
+        )
+    await audit(
+        session,
+        ctx,
+        action="NOTIFICATION_PREFERENCES_UPDATED",
+        entity_type="notification_preference",
+        entity_id=None,
+        summary=f"Updated {len(data.preferences)} notification preference(s)",
+        after={
+            "count": len(data.preferences),
+            "items": [
+                {
+                    "type": p.notification_type.value,
+                    "channel": p.channel.value,
+                    "enabled": p.enabled,
+                }
+                for p in data.preferences
+            ],
+        },
+    )
+    return await get_preferences(session, ctx)
+
+
 async def create_notification(
     session: AsyncSession,
     *,
@@ -46,6 +113,7 @@ async def create_notification(
     body: str | None = None,
     entity_type: str | None = None,
     entity_id: str | None = None,
+    dedupe_key: str | None = None,
 ) -> Notification:
     instance = Notification(
         user_id=user_id,
@@ -56,6 +124,7 @@ async def create_notification(
         body=body,
         related_entity_type=entity_type,
         related_entity_id=entity_id,
+        dedupe_key=dedupe_key,
     )
     session.add(instance)
     await session.flush()

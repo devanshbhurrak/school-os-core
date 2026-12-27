@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.pagination import CursorPage, CursorParams
 from app.db.repository import paginate_cursor
-from app.modules.notifications.models import Notification
+from app.modules.notifications.models import Notification, NotificationPreference
 from app.modules.notifications.schemas import NotificationListParams
 
 
@@ -80,3 +80,71 @@ async def count_unread(
         )
     )
     return int(result or 0)
+
+
+async def list_preferences(
+    session: AsyncSession, user_id: str, org_id: str
+) -> list[NotificationPreference]:
+    return list((await session.scalars(
+        select(NotificationPreference).where(
+            NotificationPreference.user_id == user_id,
+            NotificationPreference.organization_id == org_id,
+            NotificationPreference.school_id.is_(None),
+        )
+    )).all())
+
+
+async def upsert_preference(
+    session: AsyncSession,
+    *,
+    user_id: str,
+    org_id: str,
+    notification_type: str,
+    channel: str,
+    enabled: bool,
+) -> NotificationPreference:
+    row = await session.scalar(
+        select(NotificationPreference).where(
+            NotificationPreference.user_id == user_id,
+            NotificationPreference.organization_id == org_id,
+            NotificationPreference.school_id.is_(None),
+            NotificationPreference.notification_type == notification_type,
+            NotificationPreference.channel == channel,
+        )
+    )
+    if row is None:
+        row = NotificationPreference(
+            user_id=user_id,
+            organization_id=org_id,
+            school_id=None,
+            notification_type=notification_type,
+            channel=channel,
+            enabled=enabled,
+        )
+        session.add(row)
+    else:
+        row.enabled = enabled
+    await session.flush()
+    return row
+
+
+async def is_channel_enabled(
+    session: AsyncSession,
+    *,
+    user_id: str,
+    org_id: str,
+    notification_type: str,
+    channel: str,
+) -> bool:
+    row = await session.scalar(
+        select(NotificationPreference.enabled).where(
+            NotificationPreference.user_id == user_id,
+            NotificationPreference.organization_id == org_id,
+            NotificationPreference.school_id.is_(None),
+            NotificationPreference.notification_type == notification_type,
+            NotificationPreference.channel == channel,
+        )
+    )
+    if row is None:
+        return channel == "INAPP"
+    return bool(row)

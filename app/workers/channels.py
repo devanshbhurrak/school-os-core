@@ -1,27 +1,31 @@
-"""Notification channel providers — Phase 3 in-app engine, Phase-4 hooks.
+"""Notification channel providers — in-app + queued external delivery.
 
-Phase 3 ships the in-app channel (writes `notifications` rows, surfaced via
-the portal bell + list page). External channels (Email, WhatsApp) are defined
-as interfaces + no-op stubs so Phase 4 drops in real providers without
-touching the dispatcher or handlers:
+The outbox dispatcher fans a domain event out to every registered channel:
 
-    from app.workers.channels import register_channel
-    register_channel(WhatsAppProvider(...))  # Phase 4
+* `InAppChannel` writes a deduplicated `notifications` row directly.
+* `EmailChannel` / `SmsChannel` enqueue `notification_deliveries` rows only.
+  They never call an external provider inside the dispatcher transaction; the
+  delivery worker performs provider calls outside the transaction with retries,
+  bounded backoff and attempt history.
 
-A channel send must be idempotent: the dispatcher retries failed events, so a
-provider that cannot dedupe (e.g. raw SMTP) should record a sent-marker or use
-the notification row id as the idempotency key.
+A channel send must be idempotent: the dispatcher retries failed events, so
+deduplication uses stable event keys and unique constraints.
 """
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Protocol
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.notifications.models import Notification
+from app.core.config import get_settings
+from app.db.types import gen_ulid
+from app.modules.notifications.models import Notification, NotificationDelivery
+from app.modules.notifications.repository import is_channel_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +47,7 @@ class ChannelMessage:
 
 
 class ChannelProvider(Protocol):
-    """Interface every channel (in-app, email, WhatsApp, ...) implements."""
+    """Interface every channel (in-app, email, SMS) implements."""
 
     name: str
 
@@ -53,12 +57,22 @@ class ChannelProvider(Protocol):
 
 
 class InAppChannel:
-    """Phase 3 default: persist a notification row (portal bell + list page)."""
+    """Persist a notification row (portal bell + list page)."""
 
     name = "inapp"
 
     async def send(self, session: AsyncSession, message: ChannelMessage) -> None:
-        # Idempotency: skip when this event already produced a row for the user.
+        enabled = await is_channel_enabled(
+            session,
+            user_id=message.user_id,
+            org_id=message.organization_id,
+            notification_type=message.type,
+            channel="INAPP",
+        )
+        if not enabled:
+            return
+
+        # Legacy entity dedupe: one notification per (user, type, entity).
         conditions = [
             Notification.user_id == message.user_id,
             Notification.organization_id == message.organization_id,
@@ -72,31 +86,97 @@ class InAppChannel:
         existing = await session.scalar(select(Notification.id).where(*conditions))
         if existing is not None:
             return
-        session.add(
-            Notification(
+
+        values = {
+            "id": gen_ulid(),
+            "user_id": message.user_id,
+            "organization_id": message.organization_id,
+            "school_id": message.school_id,
+            "type": message.type,
+            "title": message.title,
+            "body": message.body,
+            "related_entity_type": message.entity_type,
+            "related_entity_id": message.entity_id,
+            "dedupe_key": message.dedupe_key or None,
+            "is_read": False,
+        }
+        stmt = pg_insert(Notification).values(**values)
+        if message.dedupe_key:
+            stmt = stmt.on_conflict_do_nothing(index_elements=["dedupe_key"])
+        await session.execute(stmt)
+
+
+class DeliveryChannel:
+    """Queue an external delivery row; never performs network I/O."""
+
+    def __init__(self, channel: str, name: str, *, configured: bool) -> None:
+        self.channel = channel
+        self.name = name
+        self._configured = configured
+
+    def is_configured(self) -> bool:
+        return self._configured
+
+    async def send(self, session: AsyncSession, message: ChannelMessage) -> None:
+        settings = get_settings()
+        configured = (
+            settings.email_provider_configured
+            if self.channel == "EMAIL"
+            else settings.sms_provider_configured
+        )
+        if not configured:
+            return
+        enabled = await is_channel_enabled(
+            session,
+            user_id=message.user_id,
+            org_id=message.organization_id,
+            notification_type=message.type,
+            channel=self.channel,
+        )
+        if not enabled:
+            return
+
+        key_base = message.dedupe_key or (
+            f"{message.type}:{message.entity_type}:{message.entity_id}:{message.user_id}"
+        )
+        idempotency_key = f"{key_base}:{self.channel}"[:200]
+        existing = await session.scalar(
+            select(NotificationDelivery.id).where(
+                NotificationDelivery.idempotency_key == idempotency_key
+            )
+        )
+        if existing is not None:
+            return
+        stmt = (
+            pg_insert(NotificationDelivery)
+            .values(
+                id=gen_ulid(),
                 user_id=message.user_id,
                 organization_id=message.organization_id,
                 school_id=message.school_id,
-                type=message.type,
+                channel=self.channel,
+                notification_type=message.type,
                 title=message.title,
                 body=message.body,
                 related_entity_type=message.entity_type,
                 related_entity_id=message.entity_id,
+                idempotency_key=idempotency_key,
+                status="PENDING",
+                attempts=0,
+                max_attempts=settings.delivery_max_attempts,
+                next_attempt_at=datetime.now(UTC),
             )
+            .on_conflict_do_nothing(index_elements=["idempotency_key"])
         )
-        await session.flush()
+        await session.execute(stmt)
 
 
-class EmailChannelStub:
-    """Phase-4 hook: logs instead of sending. Replace with SES/SendGrid."""
+class EmailChannelStub(DeliveryChannel):
+    """Backward-compatible alias: queues email deliveries (no network I/O)."""
 
-    name = "email"
-
-    async def send(self, session: AsyncSession, message: ChannelMessage) -> None:
-        logger.info(
-            "email_stub_send",
-            extra={"user_id": message.user_id, "title": message.title},
-        )
+    def __init__(self) -> None:
+        settings = get_settings()
+        super().__init__("EMAIL", "email", configured=settings.email_provider_configured)
 
 
 class WhatsAppChannelStub:
@@ -132,11 +212,18 @@ class ChannelRegistry:
             await provider.send(session, message)
 
 
-# Default registry: in-app only. Phase 4 registers email/WhatsApp providers.
+# Default registry: in-app + queued external deliveries. External channels only
+# enqueue rows when their provider is configured.
 default_registry = ChannelRegistry()
 default_registry.register(InAppChannel())
+default_registry.register(DeliveryChannel(
+    "EMAIL", "email", configured=get_settings().email_provider_configured
+))
+default_registry.register(DeliveryChannel(
+    "SMS", "sms", configured=get_settings().sms_provider_configured
+))
 
 
 def register_channel(provider: ChannelProvider) -> None:
-    """Phase-4 entry point: `register_channel(EmailProvider(...))`."""
+    """Phase-4 entry point: `register_channel(provider)`."""
     default_registry.register(provider)

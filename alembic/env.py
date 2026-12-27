@@ -22,7 +22,14 @@ from app.modules.attendance import models as _attendance_models  # noqa: F401
 from app.modules.auth import models as _auth_models  # noqa: F401
 from app.modules.bulk_import import models as _bulk_import_models  # noqa: F401
 from app.modules.calendar import models as _calendar_models  # noqa: F401
+from app.modules.hr.attendance import models as _hr_attendance_models  # noqa: F401
+from app.modules.hr.employees import models as _hr_employee_models  # noqa: F401
+from app.modules.hr.leave import models as _hr_leave_models  # noqa: F401
 from app.modules.iam import models as _iam_models  # noqa: F401
+from app.modules.operations.hostel import models as _operations_hostel_models  # noqa: F401
+from app.modules.operations.inventory import models as _operations_inventory_models  # noqa: F401
+from app.modules.operations.library import models as _operations_library_models  # noqa: F401
+from app.modules.operations.transport import models as _operations_transport_models  # noqa: F401
 from app.modules.people import models as _people_models  # noqa: F401
 from app.modules.platform_ import models as _platform_models  # noqa: F401
 from app.modules.students import models as _students_models  # noqa: F401
