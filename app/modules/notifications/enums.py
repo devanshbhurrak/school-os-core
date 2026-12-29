@@ -4,6 +4,7 @@ from enum import StrEnum
 class NotificationType(StrEnum):
     ANNOUNCEMENT = "ANNOUNCEMENT"
     ATTENDANCE = "ATTENDANCE"
+    AUTOMATION = "AUTOMATION"
     ENROLLMENT = "ENROLLMENT"
     SYSTEM = "SYSTEM"
 

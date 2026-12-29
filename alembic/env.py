@@ -20,6 +20,7 @@ from app.modules.academic import models as _academic_models  # noqa: F401
 from app.modules.announcements import models as _announcements_models  # noqa: F401
 from app.modules.attendance import models as _attendance_models  # noqa: F401
 from app.modules.auth import models as _auth_models  # noqa: F401
+from app.modules.automation import models as _automation_models  # noqa: F401
 from app.modules.bulk_import import models as _bulk_import_models  # noqa: F401
 from app.modules.calendar import models as _calendar_models  # noqa: F401
 from app.modules.hr.attendance import models as _hr_attendance_models  # noqa: F401

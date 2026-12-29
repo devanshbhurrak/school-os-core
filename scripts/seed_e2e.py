@@ -10,6 +10,7 @@ Creates:
   permissions but lacks ``attendance.session.exceptional`` and
   ``calendar.calendar.retroactive``.
 * Organization B / School B with an E2E School Admin for cross-school checks.
+* A platform administrator for Admin app route checks.
 
 All users share the password from ``E2E_USER_PASSWORD`` (default E2ePass!2026).
 """
@@ -145,6 +146,10 @@ async def main() -> None:
         admin_a = await get_or_create_user("admin.a@e2e.local")
         admin_b = await get_or_create_user("admin.b@e2e.local")
         limited_a = await get_or_create_user("limited.a@e2e.local")
+        platform_a = await get_or_create_user("platform.admin@e2e.local")
+        platform_a.is_platform_admin = True
+        platform_a.status = "ACTIVE"
+        await session.flush()
 
         mem_a = await get_or_create_membership(admin_a, org_a, school_a)
         mem_b = await get_or_create_membership(admin_b, org_b, school_b)
@@ -196,7 +201,10 @@ async def main() -> None:
         await grant(mem_limited, limited_role)
 
     await engine.dispose()
-    print("E2E seed complete: admin.a@e2e.local, admin.b@e2e.local, limited.a@e2e.local")
+    print(
+        "E2E seed complete: admin.a@e2e.local, admin.b@e2e.local, "
+        "limited.a@e2e.local, platform.admin@e2e.local"
+    )
 
 
 if __name__ == "__main__":

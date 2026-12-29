@@ -272,6 +272,9 @@ SCHOOL_SCOPED_TABLES: tuple[str, ...] = (
     "hostel_rooms",
     "hostel_beds",
     "hostel_allocations",
+    # Phase 8 — Intelligence, AI and Automation
+    "automations",
+    "automation_runs",
 )
 
 # The organizations root is protected by a policy keyed on its own id.

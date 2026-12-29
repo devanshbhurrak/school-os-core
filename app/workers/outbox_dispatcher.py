@@ -26,7 +26,7 @@ import os
 import socket
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -51,6 +51,23 @@ def _backoff_delay(attempts: int) -> timedelta:
     return timedelta(seconds=delay)
 
 
+def _record_failure(event: OutboxEvent, *, error: str, max_attempts: int) -> None:
+    """Increment attempts and schedule a retry, or dead-letter permanently.
+
+    A dead-lettered row is ``FAILED`` with ``next_attempt_at = NULL``. The
+    dispatcher query must not select it again.
+    """
+    event.attempts += 1
+    event.status = OutboxStatus.FAILED.value
+    event.last_error = error[:2000]
+    event.locked_by = None
+    event.locked_at = None
+    if event.attempts >= max_attempts:
+        event.next_attempt_at = None
+    else:
+        event.next_attempt_at = datetime.now(UTC) + _backoff_delay(event.attempts)
+
+
 async def _acquire_redis_lock() -> bool:
     """Best-effort leader lock; True when this replica may dispatch."""
     from app.core.ratelimit import get_redis_client
@@ -66,13 +83,44 @@ async def _acquire_redis_lock() -> bool:
         return True
 
 
+async def _release_redis_lock() -> None:
+    """Release the dispatcher lock only if this worker still owns it."""
+    from app.core.ratelimit import get_redis_client
+
+    client = get_redis_client()
+    if client is None:
+        return
+    try:
+        await client.eval(
+            "if redis.call('get', KEYS[1]) == ARGV[1] then "
+            "return redis.call('del', KEYS[1]) else return 0 end",
+            1,
+            LOCK_KEY,
+            WORKER_ID,
+        )
+    except Exception as exc:  # Redis blip: TTL expires the lock
+        logger.warning("dispatcher_unlock_blip", extra={"error": str(exc)})
+
+
 async def _fetch_due_events(session: AsyncSession, batch_size: int) -> list[OutboxEvent]:
     now = datetime.now(UTC)
+    # Dead-lettered events are stored as FAILED with next_attempt_at = NULL.
+    # They must not be selected again; only FAILED rows with a future retry
+    # time are eligible.
     stmt = (
         select(OutboxEvent)
         .where(
-            OutboxEvent.status.in_([OutboxStatus.PENDING.value, OutboxStatus.FAILED.value]),
-            ((OutboxEvent.next_attempt_at.is_(None)) | (OutboxEvent.next_attempt_at <= now)),
+            or_(
+                and_(
+                    OutboxEvent.status == OutboxStatus.PENDING.value,
+                    or_(OutboxEvent.next_attempt_at.is_(None), OutboxEvent.next_attempt_at <= now),
+                ),
+                and_(
+                    OutboxEvent.status == OutboxStatus.FAILED.value,
+                    OutboxEvent.next_attempt_at.is_not(None),
+                    OutboxEvent.next_attempt_at <= now,
+                ),
+            )
         )
         .order_by(OutboxEvent.created_at)
         .limit(batch_size)
@@ -93,9 +141,13 @@ async def _process_event(session: AsyncSession, event: OutboxEvent) -> None:
         event.status = OutboxStatus.FAILED.value
         event.last_error = f"No handler registered for {event.event_name!r}"
         event.attempts += 1
-        event.next_attempt_at = datetime.now(UTC) + _backoff_delay(event.attempts)
+        if event.attempts >= settings.outbox_max_attempts:
+            event.next_attempt_at = None
+            logger.error("outbox_event_dead_letter", extra={"event": event.event_name, "event_id": event.id})
+        else:
+            event.next_attempt_at = datetime.now(UTC) + _backoff_delay(event.attempts)
+            logger.warning("outbox_no_handler", extra={"event": event.event_name})
         await session.flush()
-        logger.warning("outbox_no_handler", extra={"event": event.event_name})
         return
 
     await set_principal_context(session, user_id=event.actor_user_id)
@@ -115,9 +167,14 @@ async def _process_event(session: AsyncSession, event: OutboxEvent) -> None:
         "entity_id": event.entity_id,
         "actor_user_id": getattr(event, "actor_user_id", None),
         "request_id": getattr(event, "request_id", None),
+        # 1-based attempt number for this delivery, used by handlers that need
+        # to perform recovery on the final attempt before dead-lettering.
+        "attempt": event.attempts + 1,
     }
     try:
-        recipients = await handler(session, dict(event.payload or {}), default_registry, envelope)
+        recipients = await handler(
+            session, dict(event.payload or {}), default_registry, envelope
+        )
         event.status = OutboxStatus.SENT.value
         event.processed_at = datetime.now(UTC)
         event.last_error = None
@@ -129,26 +186,24 @@ async def _process_event(session: AsyncSession, event: OutboxEvent) -> None:
             extra={"event": event.event_name, "event_id": event.id, "recipients": recipients},
         )
     except Exception as exc:
-        event.attempts += 1
-        event.locked_by = None
-        event.locked_at = None
-        if event.attempts >= settings.outbox_max_attempts:
-            event.status = OutboxStatus.FAILED.value
-            event.next_attempt_at = None  # dead-lettered; needs operator review
+        error = f"{type(exc).__name__}: {exc}"
+        _record_failure(
+            event,
+            error=error,
+            max_attempts=settings.outbox_max_attempts,
+        )
+        if event.next_attempt_at is None:
             logger.error(
                 "outbox_event_dead_letter",
                 extra={"event": event.event_name, "event_id": event.id,
                        "attempts": event.attempts, "error": str(exc)},
             )
         else:
-            event.status = OutboxStatus.FAILED.value
-            event.next_attempt_at = datetime.now(UTC) + _backoff_delay(event.attempts)
             logger.warning(
                 "outbox_event_retry",
                 extra={"event": event.event_name, "event_id": event.id,
                        "attempts": event.attempts, "error": str(exc)},
             )
-        event.last_error = f"{type(exc).__name__}: {exc}"[:2000]
         await session.flush()
 
 
@@ -161,18 +216,20 @@ async def run_once(batch_size: int | None = None) -> dict[str, int]:
     if not await _acquire_redis_lock():
         logger.debug("dispatcher_lock_held_elsewhere")
         return stats
-
-    async with async_session_factory() as session, session.begin():
-        # Outbox/audit tables are RLS-exempt; the worker enforces tenant scope
-        # via the envelope (org/school on each event row).
-        events = await _fetch_due_events(session, batch_size)
-        for event in events:
-            stats["processed"] += 1
-            await _process_event(session, event)
-            if event.status == OutboxStatus.SENT.value:
-                stats["sent"] += 1
-            else:
-                stats["failed"] += 1
+    try:
+        async with async_session_factory() as session, session.begin():
+            # Outbox/audit tables are RLS-exempt; the worker enforces tenant scope
+            # via the envelope (org/school on each event row).
+            events = await _fetch_due_events(session, batch_size)
+            for event in events:
+                stats["processed"] += 1
+                await _process_event(session, event)
+                if event.status == OutboxStatus.SENT.value:
+                    stats["sent"] += 1
+                else:
+                    stats["failed"] += 1
+    finally:
+        await _release_redis_lock()
     return stats
 
 

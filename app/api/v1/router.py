@@ -9,9 +9,11 @@ from app.modules.academic.academic_years.router import router as academic_years_
 from app.modules.academic.class_subjects.router import router as class_subjects_router
 from app.modules.academic.cohorts.router import router as cohorts_router
 from app.modules.academic.subjects.router import router as subjects_router
+from app.modules.ai.router import router as ai_router
 from app.modules.announcements.router import router as announcements_router
 from app.modules.attendance.router import router as attendance_router
 from app.modules.auth.router import router as auth_router
+from app.modules.automation.router import router as automation_router
 from app.modules.bulk_import.router import router as bulk_import_router
 from app.modules.calendar.router import (
     calendars_router,
@@ -26,6 +28,7 @@ from app.modules.iam.organizations.router import router as organizations_router
 from app.modules.iam.roles.router import router as roles_router
 from app.modules.iam.schools.router import router as schools_router
 from app.modules.iam.users.router import router as users_router
+from app.modules.intelligence.router import router as intelligence_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.operations.router import router as operations_router
 from app.modules.parents.router import parents_router, student_parents_router
@@ -36,6 +39,7 @@ from app.modules.platform_.audit.router import router as audit_logs_router
 from app.modules.platform_.communication.router import router as communication_router
 from app.modules.platform_.feature_flags.router import router as feature_flags_router
 from app.modules.platform_.hr.router import router as platform_hr_router
+from app.modules.platform_.intelligence.router import router as platform_intelligence_router
 from app.modules.platform_.operations.router import router as platform_operations_router
 from app.modules.platform_.outbox.router import router as outbox_router
 from app.modules.platform_.stats.router import router as platform_stats_router
@@ -57,6 +61,7 @@ api_router.include_router(outbox_router)
 api_router.include_router(communication_router)
 api_router.include_router(platform_hr_router)
 api_router.include_router(platform_operations_router)
+api_router.include_router(platform_intelligence_router)
 api_router.include_router(feature_flags_router)
 api_router.include_router(organizations_router)
 api_router.include_router(schools_router)
@@ -90,6 +95,9 @@ api_router.include_router(documents_router)
 api_router.include_router(hr_router)
 api_router.include_router(operations_router)
 api_router.include_router(reports_router)
+api_router.include_router(intelligence_router)
+api_router.include_router(ai_router)
+api_router.include_router(automation_router)
 api_router.include_router(parents_router)
 api_router.include_router(student_parents_router)
 api_router.include_router(search_router)

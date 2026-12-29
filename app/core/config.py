@@ -109,6 +109,20 @@ class Settings(BaseSettings):
     delivery_backoff_base_seconds: float = 30.0
     delivery_lock_timeout_seconds: int = 300
 
+    # --- Intelligence / AI provider boundary (Phase 8) ---------------------
+    # Provider-neutral HTTP adapter. Empty URL/key = no external provider is
+    # configured; AI features return deterministic fallback summaries and never
+    # call an external service. Settings are optional and off by default.
+    ai_provider_name: str = "http_compatible"
+    ai_provider_url: str | None = None
+    ai_provider_api_key: str = ""
+    ai_provider_model: str = "school-os-summary"
+    ai_provider_timeout_seconds: float = 15.0
+    ai_max_retries: int = 1
+    ai_max_output_tokens: int = 512
+    ai_max_response_chars: int = 4000
+    ai_daily_request_limit_per_school: int = 200
+
     # --- Bootstrap ------------------------------------------------------
     bootstrap_org_code: str = "demo"
     bootstrap_org_name: str = "Demo Education Trust"
@@ -129,6 +143,10 @@ class Settings(BaseSettings):
     @property
     def sms_provider_configured(self) -> bool:
         return bool(self.sms_provider_url and self.sms_provider_api_key)
+
+    @property
+    def ai_provider_configured(self) -> bool:
+        return bool(self.ai_provider_url and self.ai_provider_api_key)
 
     @property
     def access_token_expire_seconds(self) -> int:

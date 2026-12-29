@@ -5,6 +5,7 @@ import csv
 import io
 from datetime import UTC, datetime
 
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -111,11 +112,42 @@ async def generate_enrollment_csv(session: AsyncSession, ctx: RequestContext, fi
     return _generate_csv(headers, rows), len(rows)
 
 
+async def _intelligence_params(ctx: RequestContext, filters: dict | None):
+    from app.modules.intelligence.schemas import ReportQuery
+
+    if not isinstance(filters, dict) or not filters.get("report_key"):
+        raise InvalidRequestError(
+            "An intelligence export requires a report_key in filters.",
+            code="REPORT_KEY_REQUIRED",
+        )
+    report_key = str(filters["report_key"])
+    query_data = {k: v for k, v in filters.items() if k != "report_key"}
+    try:
+        query = ReportQuery.model_validate(query_data)
+    except ValidationError as exc:
+        raise InvalidRequestError(
+            "The report filters are invalid.",
+            code="INVALID_REPORT_FILTERS",
+            details={"fields": [str(err.get("loc")) for err in exc.errors()]},
+        ) from exc
+    return report_key, query
+
+
+async def generate_intelligence_csv(
+    session: AsyncSession, ctx: RequestContext, filters: dict | None
+) -> tuple[bytes, int]:
+    from app.modules.intelligence import service as intelligence_service
+
+    report_key, query = await _intelligence_params(ctx, filters)
+    return await intelligence_service.generate_csv(session, ctx, report_key, query)
+
+
 _GENERATORS = {
     ReportType.STUDENTS: generate_student_csv,
     ReportType.TEACHERS: generate_teacher_csv,
     ReportType.ATTENDANCE_SUMMARY: generate_attendance_summary_csv,
     ReportType.ENROLLMENTS: generate_enrollment_csv,
+    ReportType.INTELLIGENCE_REPORT: generate_intelligence_csv,
 }
 
 
@@ -130,6 +162,12 @@ async def request_export(
     report_type = payload.report_type
     if report_type not in ReportType.__members__:
         raise InvalidRequestError(f"Unsupported report type: {report_type}")
+
+    if report_type == ReportType.INTELLIGENCE_REPORT.value:
+        from app.modules.intelligence import service as intelligence_service
+
+        report_key, query = await _intelligence_params(ctx, payload.filters)
+        await intelligence_service.validate_export(session, ctx, report_key, query)
 
     job = ExportJob(
         school_id=ctx.school_id,

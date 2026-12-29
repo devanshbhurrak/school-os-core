@@ -168,7 +168,7 @@ async def handle_announcement_expiry(
     return 1 if expired else 0
 
 
-async def handle_attendance_submitted(
+async def _handle_attendance_submitted_notifications(
     session: AsyncSession,
     payload: dict[str, Any],
     channels: ChannelRegistry,
@@ -241,9 +241,42 @@ async def handle_attendance_submitted(
     return len(parent_user_ids)
 
 
+async def handle_attendance_submitted(
+    session: AsyncSession,
+    payload: dict[str, Any],
+    channels: ChannelRegistry,
+    envelope: dict[str, Any],
+) -> int:
+    """Parent notifications plus active event-triggered automations."""
+    notified = await _handle_attendance_submitted_notifications(
+        session, payload, channels, envelope
+    )
+    from app.modules.automation import executor as automation_executor
+
+    automated = await automation_executor.process_event_trigger(
+        session,
+        event_name="ATTENDANCE_SUBMITTED",
+        payload=payload,
+        envelope=envelope,
+    )
+    return notified + automated
+
+
+async def handle_automation_scheduled(
+    session: AsyncSession,
+    payload: dict[str, Any],
+    channels: ChannelRegistry,
+    envelope: dict[str, Any],
+) -> int:
+    from app.modules.automation import executor as automation_executor
+
+    return await automation_executor.handle_scheduled_event(session, payload, envelope)
+
+
 HANDLERS: dict[str, Handler] = {
     "ANNOUNCEMENT_PUBLISHED": handle_announcement_published,
     "ANNOUNCEMENT_SCHEDULED": handle_announcement_scheduled,
     "ANNOUNCEMENT_EXPIRY": handle_announcement_expiry,
     "ATTENDANCE_SUBMITTED": handle_attendance_submitted,
+    "AUTOMATION_SCHEDULED": handle_automation_scheduled,
 }

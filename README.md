@@ -6,7 +6,8 @@ PostgreSQL row-level security.
 
 See the workspace root `ARCHITECTURE.md` and `implementation_plan.md` for the
 design decisions and rationale. Feature notes: `docs/CALENDAR.md`,
-`docs/COMMUNICATION.md`, `docs/HR.md`, `docs/Operations.md`.
+`docs/COMMUNICATION.md`, `docs/HR.md`, `docs/Operations.md`,
+`docs/Intelligence_AI_Automation.md`.
 
 ## Quick start
 

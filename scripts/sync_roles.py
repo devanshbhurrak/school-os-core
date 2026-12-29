@@ -130,6 +130,15 @@ ROLE_CATALOG: list[dict] = [
                     for c in tenant_in_module("operations")
                     if c.endswith(".list") or c.endswith(".read")
                 ],
+                # Intelligence, AI summaries and automation oversight (read/use only)
+                "intelligence.dashboard.read",
+                "intelligence.report.read",
+                "intelligence.insight.list",
+                "ai.assistant.query",
+                "ai.summary.create",
+                "automation.automation.list",
+                "automation.automation.read",
+                "automation.automation_run.list",
             }
         ),
     },
